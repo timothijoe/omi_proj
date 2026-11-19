@@ -1,5 +1,7 @@
 # 在线RL与权重交接
 
+跨模块的详细说明、流程图、训练公式及素材清单见[真机 RL 实现详解](real-robot-rl.md)。本页维护在线RL机制摘要。
+
 Actor负责输入、仲裁、动作发布和回合记录，独立Learner消费经验并更新策略；传感器、接收端和网页单独运行。
 实现入口为[async_training.py](../../src/omi_hil_rl/hil/async_training.py)、[learner.py](../../src/omi_hil_rl/hil/learner.py)。
 主维护入口是`run_async_rl.sh`／`collect_rl_episodes.sh`，训练网页需单独启动并选择同一run。
