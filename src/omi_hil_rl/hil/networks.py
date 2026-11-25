@@ -158,7 +158,8 @@ class SAC:
     def __init__(self, recipe, contract, *, device="cpu", learning_rate=3e-4,
                  gamma=.98, tau=.005, critic_actor_ratio=2, pretrained=None, image_augmentation=True,
                  freeze_encoder=False, critic_warmup_updates=0, bc_weight=0., actor_learning_rate=None,
-                 train_tactile_encoder=False, train_fusion_layer=False, encoder_learning_rate=1e-5):
+                 train_tactile_encoder=False, train_fusion_layer=False, encoder_learning_rate=1e-5,
+                 bc_axis_weights=None):
         if recipe["encoder"] == "synthetic-test" and contract["config"]["transport"] != "fake":
             raise ValueError("synthetic encoder is forbidden for real observations")
         if not 0 <= gamma <= 1 or not 0 < tau <= 1 or critic_actor_ratio < 1:
@@ -184,6 +185,12 @@ class SAC:
         self.train_fusion_layer = train_fusion_layer
         self.encoder_learning_rate = encoder_learning_rate
         self.critic_warmup_updates, self.bc_weight = critic_warmup_updates, bc_weight
+        if bc_axis_weights is not None:
+            weights=np.asarray(bc_axis_weights,dtype=float)
+            if weights.shape!=(6,) or not np.isfinite(weights).all() or np.any(weights<=0):
+                raise ValueError('six finite positive imitation axis weights required')
+            self.bc_axis_weights=weights.tolist()
+        else:self.bc_axis_weights=None
         self.actor_learning_rate = learning_rate if actor_learning_rate is None else actor_learning_rate
         if not math.isfinite(self.actor_learning_rate) or self.actor_learning_rate <= 0:
             raise ValueError('invalid actor learning rate')
@@ -256,7 +263,13 @@ class SAC:
         self.bc_reference = deepcopy(self.actor).requires_grad_(False).eval()
         self.bc_provenance = deepcopy(provenance)
 
-    def update(self, batch, human_batch=None):
+    def update(self, batch, human_batch=None, *, demonstration_batch=None):
+        # Keep the historical human_batch call compatible; simulated teachers
+        # use the neutral alias without changing their stored provenance.
+        if demonstration_batch is not None:
+            if human_batch is not None:
+                raise ValueError('provide one demonstration batch')
+            human_batch = demonstration_batch
         actor_update = self.updates + 1 > self.critic_warmup_updates and (self.updates + 1) % self.ratio == 0
         if self.bc_weight and actor_update and (human_batch is None or self.bc_reference is None):
             raise ValueError('protected actor update requires human batch and frozen BC reference')
@@ -310,7 +323,11 @@ class SAC:
                 if self.bc_weight:
                     human_obs = self.observation(human_batch.observations)
                     human_prediction = self.actor.sample(human_obs, True, detach_encoder=True)[0]
-                    bc_loss = F.mse_loss(human_prediction, human_batch.actions.to(self.device))
+                    if self.bc_axis_weights is None:
+                        bc_loss = F.mse_loss(human_prediction, human_batch.actions.to(self.device))
+                    else:
+                        squared=(human_prediction-human_batch.actions.to(self.device)).square()
+                        bc_loss=(squared*torch.tensor(self.bc_axis_weights,device=self.device,dtype=squared.dtype)).mean()
                     actor_loss = actor_loss + self.bc_weight * bc_loss
                     metrics['bc_loss'] = float(bc_loss.detach())
                 self._optimize(self.actor_optimizer, actor_loss, self.actor.head.parameters())
@@ -337,7 +354,7 @@ class SAC:
                                  actor_learning_rate=self.actor_learning_rate,
                                  train_tactile_encoder=self.train_tactile_encoder,
                                  train_fusion_layer=self.train_fusion_layer,
-                                 encoder_learning_rate=self.encoder_learning_rate),
+                                 encoder_learning_rate=self.encoder_learning_rate,bc_axis_weights=self.bc_axis_weights),
             bc_reference=None if self.bc_reference is None else self.bc_reference.state_dict(),
             bc_provenance=self.bc_provenance,
             actor=self.actor.state_dict(), critic=self.critic.state_dict(), target=self.target.state_dict(),

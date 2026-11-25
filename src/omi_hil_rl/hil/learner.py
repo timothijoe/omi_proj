@@ -19,7 +19,8 @@ from .telemetry import TelemetryWriter
 def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
                 batch_size=256, min_online=1, min_demo=1, updates=None, publish_every=50,
                 device="cpu", wait_seconds=None, should_stop=lambda: False, alternating_episode=None,
-                update_delay=0., recorded_sources=(), max_updates_per_transition=None):
+                update_delay=0., recorded_sources=(), max_updates_per_transition=None,
+                scripted_dataset=None, scripted_fraction=.5):
     if min(capacity, batch_size, publish_every) < 1 or min_online < 0 or min_demo < 0 or (updates is not None and updates < 1):
         raise ValueError("invalid learner counts")
     if config.transport == "ros" and (min_demo < 1 or min_online < 1):
@@ -28,6 +29,12 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
         raise ValueError('update delay must be finite and nonnegative')
     if max_updates_per_transition is not None and (not math.isfinite(max_updates_per_transition) or max_updates_per_transition <= 0):
         raise ValueError('max_updates_per_transition must be finite and positive')
+    scripted = None
+    if scripted_dataset is not None:
+        if config.transport != "mujoco" or batch_size < 2 or not 0 < scripted_fraction < 1:
+            raise ValueError("scripted mixing requires MuJoCo, batch>=2 and fraction between zero and one")
+        from omi_hil_rl.training.scripted_demonstrations import ScriptedDemonstrations, mixed_batch
+        scripted = ScriptedDemonstrations(scripted_dataset, config.replay_contract(), split="training")
     run = Path(run)
     schedule = run / 'alternating_state.json'
     if schedule.exists():
@@ -117,10 +124,17 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
                     telemetry.update(phase='TRAINING', streams=counts, waiting_reason=None)
                     update_started = time.monotonic()
                     update_in_progress = True
-                    batch = (replay.buffer.sample_human(batch_size) if demo_warmup
-                             else replay.buffer.sample(batch_size))
-                    metrics = (agent.update(batch, human_batch=replay.buffer.sample_human(batch_size))
-                               if agent.bc_weight else agent.update(batch))
+                    if scripted is not None:
+                        rule_count = max(1, min(batch_size - 1, round(batch_size * scripted_fraction)))
+                        batch = mixed_batch(replay.buffer.sample(batch_size - rule_count), scripted.sample(rule_count))
+                        metrics = agent.update(batch, demonstration_batch=scripted.sample(batch_size) if agent.bc_weight else None)
+                        metrics.update(scripted_samples=rule_count, online_samples=batch_size - rule_count,
+                                       scripted_training_samples_available=len(scripted), imitation_source="scripted")
+                    else:
+                        batch = (replay.buffer.sample_human(batch_size) if demo_warmup
+                                 else replay.buffer.sample(batch_size))
+                        metrics = (agent.update(batch, human_batch=replay.buffer.sample_human(batch_size))
+                                   if agent.bc_weight else agent.update(batch))
                     update_in_progress = False
                     metrics['demo_only_warmup'] = demo_warmup
                     actor_updates += int('actor_loss' in metrics)

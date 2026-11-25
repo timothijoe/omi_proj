@@ -1,5 +1,28 @@
 # Training 当前摘要
 
+2026-11-24：[50段多样化示范与BC验证](../../../../omi_shapeforge/docs/agent/simulation/evolution/diverse-demonstrations.md)完成：BC验证0/10、留出0/8；BC未达到预登记门槛，本轮未启动RL。dataset v2完整保存准备前缀但不模仿其动作，按需读取避免历史窗口常驻内存。
+
+
+2026-11-23：[新合同BC／反馈RL重训](evolution/isaac-staged-retraining.md)完成：无接管BC 0/2、RL 0/2，接管训练2/3；原生阶段／worker全部退出0，历史143来源仍未确定。
+
+2026-11-23续开发：[Isaac在线规则恢复](../../../../omi_shapeforge/docs/agent/simulation/evolution/online-insertion-recovery.md)已接入训练worker和Gate，正常及±1 mm三例真实RPC检查通过。诊断脚本提供提议，未训练SAC／BC；自主成绩仍为原记录。
+
+2026-11-23：新增无Isaac／ROS依赖的`hil.insertion_task`公共任务判定模块，已用于[分阶段插入脚本验证](../../../../omi_shapeforge/docs/agent/simulation/evolution/staged-insertion-contract.md)。新任务需独立合同和新数据，旧BC／RL成绩不重算；本轮未重训或部署真机。
+
+2026-11-23：[Isaac顺滑通道候选重训](evolution/isaac-smooth-retraining.md)已完成：BC0/4、最终RL0/4无接管成功，含接管训练4/6。BC3000次、Critic1664／Actor768次，1966条新经验，独立恢复核对通过。新增共享干预统计及[实仿对齐清单](evolution/isaac-hil-alignment.md)；本轮没有改善自主表现，未做真机部署。
+
+2026-11-22：[Isaac规则反馈RL链路已运行](evolution/isaac-rule-feedback.md)。BC1000次、Critic224次、Actor96次，独立进程续训和经验池恢复通过；三回合接管下2/3到位，无接管评估0/2。规则来源与真人标签保持区分。
+
+本次完整接续入口：[当前进展与问题交接](../../../../omi_shapeforge/docs/chronicles/2026-11-21-current-progress-handoff.md)。下方带日期的旧任务状态属于各阶段快照，不能替代最新无接管测试结果。
+
+2026-11-21 已完成[10回合BC＋20回合带接管RL对照](evolution/contact-intervention-study.md)。普通BC验证0/2，旋转加权BC验证2/2；两批8个不同测试／确认初态中，加权BC 7/8、第一轮RL 8/8自主成功。等数据额外BC和另一RL组合首批均0/4；保留失败对照，不把接管训练成功算自主成功。样本及初态范围有限，不能保证10＋20普遍成功。旧22次更新阶段的0/2属于历史链路冒烟。
+
+2026-11-21 最新：[新接触资产训练](evolution/contact-simulation.md)。SIM-OM001-OS001-r03已通过模型接触和机械臂规则插入退出；本仓库接入新合同、1746条规则数据、400次pre-tanh BC和混合SAC／续训。视觉策略留出闭环仍0/2，姿态反馈和卡滞恢复待完善；原无接触入口保留。
+
+2026-11-21 新增[规则示范辅助仿真训练](evolution/scripted-simulation-demonstrations.md)：独立 scripted 来源、200次视觉BC、规则／在线各半混合SAC、冻结BC编码器和Critic预热。16段规则轨迹成功，视觉策略留出闭环仍未成功；旧真人路径保持独立。
+
+2026-11-21 新增独立[ShapeForge 仿真训练链路](evolution/shapeforge-simulation.md)：两路真实渲染 RGB＋十帧历史＋其他字段 padding，接现有视觉 SAC／replay／learner；300 条经验、20 次更新，权重回用和独立进程续训验证通过。无接触预插入，策略评估未成功。原真机训练及历史数据不受影响；[命令](../../../tutorials/shapeforge_sim_training.md)。
+
 2026-10-24 23:05:58只读核对：当前实际训练已是新任务`local/rl_training/spacepilot_bc6148_rl_20261024_215949`，初始化记录为BC6148空池、RL从0开始；Actor WAIT_START／已加载6150，Learner TRAINING／更新6472／已发布6450。网页8768指向该新任务。下方45994条、30897权重和剩余70是旧任务清理时快照。主JSON默认run仍指向旧任务，续跑新任务需显式`--run`。见[完整快照、入口与待办](../../oct24_development_checkpoint.md)；本次仅记录，没有启动／停止训练，也未重新审计新任务全部数据。
 
 2026-10-24最新：[外部相机断流审计与清理](chronicles/2026-10-24-external-camera-outage-cleanup.md)。16:32:29后断流，17:07:54仍不可见、17:08:36记录已恢复；latest模式持续沿用旧RGB。用户授权删除已入池的20个回合：已归档校验后从活动目录删除20个完整原始回合、30个派生片段及SQLite的5681条经验，51675→45994（人工12651、策略33343）。另1个原已排除的异常回合保留。Actor/Learner正常停止，最终30897、停止前Actor30200；权重未回滚，仍可能受污染，未自动重启。累计已开始230、剩余70，删除台账防止返还20名额。临时缓存重建及batch64双池抽样通过；断流采集／入池门控尚未修复。下方Oct17–18数字保留为历史。

@@ -61,8 +61,11 @@ def owner_lock(directory, role):
 
 class EpisodeSpool:
     def __init__(self, run, episode, contract, *, origin="online", policy_version=0, frame_writer=None):
-        if origin not in ("online", "offline_demo"):
+        if origin not in ("online", "offline_demo", "scripted_demo"):
             raise ValueError("unknown origin")
+        from omi_hil_rl.training.sim_feedback_contract import supported_rule_simulation
+        if origin == "scripted_demo" and not supported_rule_simulation(contract):
+            raise ValueError("scripted_demo is isolated to explicitly supported simulation contracts")
         self.directory = Path(run) / "episodes" / episode
         self.directory.mkdir(parents=True, exist_ok=False)
         self.contract, self.episode, self.origin = contract, episode, origin
@@ -76,6 +79,8 @@ class EpisodeSpool:
         atomic_json(self.directory / "staging.json", self.metadata)
 
     def append(self, observation, next_observation, reward, terminated, truncated, info):
+        if self.origin == "scripted_demo" and info.get("action_source") != "scripted":
+            raise ValueError("scripted demonstrations must preserve their actual action source")
         if self.last is not None and (self.last["terminated"] or self.last["truncated"]):
             raise ValueError("cannot append after episode termination")
         if info["episode"] != self.episode or info["step"] != self.count:
@@ -84,7 +89,8 @@ class EpisodeSpool:
         metadata.update(episode=self.episode, step=self.count, reward=float(reward),
             terminated=bool(terminated), truncated=bool(truncated),
             observation_time_ns=int(info["observation_time_ns"]), next_observation_time_ns=int(info["next_observation_time_ns"]),
-            action_source=info["action_source"], command_status=info["command_status"], episode_success=bool(terminated))
+            action_source=info["action_source"], command_status=info["command_status"],
+            episode_success=bool(info.get("is_success", terminated)))
         metadata['command_audit'] = info.get('command_audit', {})
         metadata['policy_version'] = info.get('policy_version', self.metadata['policy_version'])
         arrays = {}
@@ -133,7 +139,9 @@ class EpisodeSpool:
         if keep and not complete:
             raise ValueError("incomplete episode cannot enter replay")
         metadata = dict(self.metadata, count=self.count, keep=bool(keep),
-                        episode_success=bool(self.last and self.last["terminated"]), reason=reason)
+                        episode_success=bool(self.last and self.last["episode_success"]), reason=reason)
+        if keep and self.origin == "scripted_demo" and not metadata["episode_success"]:
+            raise ValueError("only successful complete scripted episodes are demonstrations")
         if keep and self.origin == "offline_demo":
             if not metadata["episode_success"]:
                 raise ValueError("initial offline demo must be successful")

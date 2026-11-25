@@ -1,5 +1,20 @@
 # Training 纪传体
 
+- [Isaac分阶段合同、在线恢复与新一轮BC／RL重训](isaac-staged-retraining.md)
+
+- [Isaac顺滑通道候选重训结果](isaac-smooth-retraining.md)
+- [Isaac与真机HIL对齐、规则干预与公共统计](isaac-hil-alignment.md)
+
+- [Isaac规则反馈BC/SAC与续训](isaac-rule-feedback.md)
+
+- [接触任务的10回合BC＋20回合接管RL对照](contact-intervention-study.md)
+
+- [新接触资产的视觉训练合同与验证](contact-simulation.md)
+
+- [规则示范辅助仿真训练](scripted-simulation-demonstrations.md)：scripted 来源、BC 初始化、混合采样与验证边界。
+
+- [ShapeForge 双相机仿真训练](shapeforge-simulation.md)：MuJoCo 场景到视觉 SAC、经验池、发布与续训。
+
 - [SpacePilot采集、BC6148与显式参数在线RL](spacepilot-bc-online-rl.md)：新示范选择、两阶段CUDA拟合、动作契约、触觉解冻、旧参数回归、恢复和现场证据。
 
 功能级事实已于2026-10-12同步当前可运行版本；具体操作见[常用指令](../../../../tutorials/common_live_commands.md)，

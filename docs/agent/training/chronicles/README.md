@@ -1,5 +1,17 @@
 # Training 编年索引
 
+- [2026-11-23：Isaac顺滑通道重训与共享研发约束](2026-11-23-isaac-smooth-retraining.md)
+
+- [2026-11-22：Isaac规则反馈与续训](2026-11-22-isaac-rule-feedback.md)
+
+- [2026-11-21：10BC＋两组20回合接管RL与自主成功确认](../../../../../omi_shapeforge/docs/chronicles/2026-11-21-contact-policy-improvement.md)
+
+- [2026-11-21：新接触资产接回视觉训练](2026-11-21-contact-simulation.md)
+
+- [2026-11-21：规则示范辅助视觉BC／SAC](2026-11-21-scripted-demonstrations.md)
+
+- [2026-11-21：ShapeForge 双相机训练和续训](2026-11-21-shapeforge-simulation.md)
+
 - [2026-10-24：外部相机断流与20回合完整清理](2026-10-24-external-camera-outage-cleanup.md)：16:32至17:08的断流边界、5681条入池、正常停机30897、隔离备份与删除、剩余45994、累计回合台账及权重风险。
 
 - [2026-10-18：SpacePilot在线RL停止核验](2026-10-18-spacepilot-rl-stopped.md)：正常退出、最终4628权重、67回合/13360条、索引完整性与剩余233回合续跑交接。

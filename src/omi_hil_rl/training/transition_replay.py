@@ -13,6 +13,7 @@ from gymnasium import spaces
 import numpy as np
 
 from .disk_replay import DiskHILReplayBuffer
+from .sim_feedback_contract import supported_rule_simulation
 
 
 CONTRACT_KEYS = ("observation_contract", "action_contract", "reward_contract", "action_semantics")
@@ -94,6 +95,8 @@ class TransitionReplay:
         try:
             for name, dtype in METADATA.items():
                 self.buffer._create_array(name, (capacity,), dtype)
+            if self._allows_scripted_intervention():
+                self.buffer._create_array('transition_action_source',(capacity,), 'S32')
             (self.buffer.directory / "transition_contract.json").write_text(
                 json.dumps(self.contract, indent=2, allow_nan=False) + "\n", encoding="utf-8"
             )
@@ -117,10 +120,18 @@ class TransitionReplay:
                 array = self.buffer._arrays[name]
                 if array.shape != (self.buffer.buffer_size,) or array.dtype != np.dtype(dtype):
                     raise ValueError(f"invalid metadata array: {name}")
+            if self._allows_scripted_intervention():
+                array=self.buffer._arrays.get('transition_action_source')
+                if array is None or array.shape!=(self.buffer.buffer_size,) or array.dtype!=np.dtype('S32'):
+                    raise ValueError('scripted intervention provenance column required')
         except BaseException:
             self.buffer._stop_runtime()
             raise
         return self
+
+    def _allows_scripted_intervention(self):
+        return (supported_rule_simulation(self.contract) and
+                'scripted_intervention' in self.contract.get('accepted_action_sources',[]))
 
     def validate(self, record, *, origin="online"):
         """Validate without modifying replay; used before importing an episode."""
@@ -130,7 +141,10 @@ class TransitionReplay:
             if record.get(key) != self.contract[key]:
                 raise ValueError(f"transition {key} mismatch or missing")
         source = record.get("action_source")
-        if source not in {"policy", "human"}:
+        if origin=='online' and 'accepted_action_sources' in self.contract and source not in self.contract['accepted_action_sources']:
+            raise ValueError('action_source not permitted by online replay contract')
+        scripted=source=='scripted_intervention' and self._allows_scripted_intervention() and origin=='online'
+        if source not in {"policy", "human"} and not scripted:
             raise ValueError("action_source must be human or policy; paused steps need separate handling")
         if origin == "offline_demo" and (source != "human" or record.get("episode_success") is not True):
             raise ValueError("initial offline demos require human actions and confirmed episode_success=true")
@@ -160,6 +174,8 @@ class TransitionReplay:
         action = _array(record.get("executed_action"), self.buffer.action_space, "executed_action")
         metadata = dict(transition_episode=episode.encode("utf-8"), transition_step=step,
                         observation_time_ns=stamp, next_observation_time_ns=next_stamp)
+        if self._allows_scripted_intervention():
+            metadata['transition_action_source']=source.encode('utf-8')
         return observations, action, metadata, reward, terminated, truncated, source
 
     def append(self, record, *, origin="online"):
@@ -169,7 +185,9 @@ class TransitionReplay:
             slot = self.buffer.pos
             self.buffer.add(
                 *observations, action[None], np.asarray([reward], np.float32),
-                np.asarray([terminated or truncated]), [{"action_source": source,
+                # Legacy buffer masks classify both machine sources as
+                # non-human online data. Exact provenance is stored above.
+                np.asarray([terminated or truncated]), [{"action_source": 'policy' if source=='scripted_intervention' else source,
                     "replay_origin": origin, "TimeLimit.truncated": truncated and not terminated}],
             )
             for name, value in metadata.items():
@@ -200,7 +218,9 @@ class TransitionReplay:
                     "step": int(self.buffer._arrays["transition_step"][slot]),
                     **{name: int(self.buffer._arrays[name][slot]) for name in
                        ("observation_time_ns", "next_observation_time_ns")},
-                    "action_source": "human" if self.buffer.human_mask[slot] else "policy",
+                    "action_source": (self.buffer._arrays['transition_action_source'][slot].decode('utf-8')
+                                      if 'transition_action_source' in self.buffer._arrays else
+                                      "human" if self.buffer.human_mask[slot] else "policy"),
                     "replay_origin": "online" if self.buffer.online_mask[slot] else "offline_demo"}
 
     def report(self):

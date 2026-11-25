@@ -1,5 +1,19 @@
 # OMI 文档总目录
 
+- [2026-11-23：Isaac顺滑通道候选重训](agent/training/evolution/isaac-smooth-retraining.md)：隔离的新数据、BC和规则接管SAC，以及同环境的四初态自主评估。
+
+- [Isaac规则反馈BC/SAC运行结果](agent/training/evolution/isaac-rule-feedback.md) · [复现](../tutorials/isaac_rule_feedback.md)。
+
+当前跨仓库交接：[资产、接触验证、训练结果、剩余问题和恢复路径](../../omi_shapeforge/docs/chronicles/2026-11-21-current-progress-handoff.md)。
+
+最新对照：[10回合BC＋20回合接管RL](agent/training/evolution/contact-intervention-study.md)完成两组在线实验和无接管确认，两批8个初态中BC 7/8、第一轮RL 8/8，失败对照和限制均已记录；[成功视频与总览](../../omi_shapeforge/docs/chronicles/2026-11-21-contact-policy-improvement.md)。
+
+2026-11-21：[独立接触资产的视觉训练](agent/training/evolution/contact-simulation.md)已接新任务合同、规则示范、pre-tanh BC、SAC与续训；[模型／视频／命令](../../omi_shapeforge/tutorials/contact_simulation.md)。资产和规则控制通过，视觉闭环尚未通过。
+
+2026-11-21：[仿真规则示范 → 视觉BC → 混合SAC](agent/training/evolution/scripted-simulation-demonstrations.md)，明确区分 scripted 和 human；[观看与运行](../../omi_shapeforge/tutorials/rule_demonstrations.md)。
+
+2026-11-21：[ShapeForge 双相机 MuJoCo 仿真训练](agent/training/evolution/shapeforge-simulation.md)已接通，300 条仿真经验／20 次 SAC 更新、权重回用和续训通过；[运行教程](../tutorials/shapeforge_sim_training.md)。
+
 2026-10-26提交前整理：[V2、数据清理、当前进展与待办汇总](oct24_development_checkpoint.md)。已实现内容与尚未实施的统一监控／断流门控分开记录；其中任务运行状态是10月24日快照，不代表10月26日现场状态。
 
 2026-10-24 23:06：[本轮完整工作快照与待办](oct24_development_checkpoint.md)。汇总V2九图与三列bar、停靠修复、旧任务20回合清理、当前新任务`spacepilot_bc6148_rl_20261024_215949`及统一健康监控建议。监控新方案尚未实施，断流入池门控待修复；下方旧任务清理数字是当时快照。
