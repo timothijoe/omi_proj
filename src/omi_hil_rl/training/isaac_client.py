@@ -55,8 +55,9 @@ class IsaacClient:
         send(self.sock,dict(command=command,**kwargs));reply,arrays=receive(self.sock)
         if not reply.get('ok'):raise RuntimeError(reply.get('error','Isaac request failed'))
         return reply,arrays
-    def reset(self,seed,*,socket_pose=None):
+    def reset(self,seed,*,socket_pose=None,initial_pose=None):
         options={} if socket_pose is None else dict(socket_pose=socket_pose)
+        if initial_pose is not None:options['initial_pose']=initial_pose
         reply,obs=self.request('reset',seed=int(seed),**options);return obs,reply['info']
     def teacher(self):
         reply,_=self.request('teacher');return np.asarray(reply['action'],np.float32),reply['audit']

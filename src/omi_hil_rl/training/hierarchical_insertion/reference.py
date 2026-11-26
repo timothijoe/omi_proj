@@ -149,6 +149,17 @@ class ReferenceProvider:
         return np.r_[np.concatenate([relative_vector(current,p) for p in points]),
             relative_vector(current,goal),progress/length,(step-plan['capture_step'])*.1,1.].astype(np.float32)
 
+    def goal_features(self, current, step):
+        """Common target/progress context, without constructing any waypoints."""
+        plan=self.active
+        if plan is None:return np.zeros(9,np.float32)
+        axis=plan['goal'][:3,3]-plan['entry'][:3,3];length=np.linalg.norm(axis)
+        if length<1e-8:raise ValueError('empty insertion path')
+        axis/=length
+        progress=(current[:3,3]-plan['entry'][:3,3])@axis
+        return np.r_[relative_vector(current,plan['goal']),progress/length,
+                     (step-plan['capture_step'])*.1,1.].astype(np.float32)
+
     def audit(self, step):
         p=self.active
         return dict(mode=self.config.mode, plan_version=p['version'] if p else None,
