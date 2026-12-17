@@ -1,0 +1,89 @@
+{
+ "schema": "attention-contact-frame-v1",
+ "T_E_A": [
+  [
+   0.0,
+   0.0,
+   1.0,
+   0.02
+  ],
+  [
+   1.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   1.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "tcp": {
+  "calib_mode": "measure",
+  "tool_xyzabc": [
+   5.0,
+   0.0,
+   200.0,
+   -180.0,
+   -90.0,
+   0.0
+  ]
+ },
+ "source": "manual_measurement",
+ "inputs": {
+  "position_mm": [
+   20.0,
+   0.0,
+   0.0
+  ],
+  "z_axis": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "x_hint": null,
+  "measured_in": "tcp"
+ },
+ "grasp_id": "assumed",
+ "note": "假定值：光模块头约在 TCP 沿插入方向前 20 mm；z=插入方向，假定为 TCP x（沿法兰 z、200 mm 偏移方向）。未测量，待推入日志和实测替换。",
+ "created": "2026-11-03T10:37:44+08:00",
+ "code_commit": "461805b4f66c68262b58cb1aaac9f98406024e8e",
+ "summary": {
+  "origin_in_tcp_mm": [
+   20.0,
+   0.0,
+   0.0
+  ],
+  "origin_in_flange_mm": [
+   5.0,
+   0.0,
+   220.0
+  ],
+  "axes_in_tcp": {
+   "x": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "y": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "z": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  "z_angle_to_tcp_z_deg": 90.0
+ }
+}

@@ -1,5 +1,19 @@
 # OMI 文档总目录
 
+当前统一开发根目录为 `/home/linux/dec_ws/omi_proj`。本次独立复制、策略迁移与离线验证进度见[迁移记录](architecture/migration-log-2026-12-17.md)。目录职责与后续步骤见[迁移方案](architecture/unified-insertion-project.md)。StereoTacFormer 的模型、观测与运行链路见[技术文档](stereo_tacformer_dev_guide.md)。
+
+重新训练时各类 `local/` 私有资源的最小依赖见[资源依赖说明](architecture/local-resource-requirements.md)。
+
+ShapeForge 来源功能与尚待迁入的仿真/感知/实验工具见[ShapeForge 迁移清单](architecture/shapeforge-migration-inventory.md)。当前本机试用快照为[2026-12-17 初始试用版本](releases/2026-12-17-initial-test-build.md)。
+
+完整的已完成、未完成和下一步交接见[统一工程迁移交接](releases/2026-12-17-migration-handoff.md)。
+
+新迁入的 Flow Matching 局部插接仿真见[运行说明](simulation/flow-insertion.md)。
+
+OMI 视觉 SAC 使用的[双相机 URDF 预插接仿真](simulation/dual-camera-preinsert.md)也已接入本地环境。
+
+接触资产挂载、规则教师和插入/回撤验证见[接触插入仿真](simulation/contact-insertion.md)。
+
 - [2026-11-23：Isaac顺滑通道候选重训](agent/training/evolution/isaac-smooth-retraining.md)：隔离的新数据、BC和规则接管SAC，以及同环境的四初态自主评估。
 
 - [Isaac规则反馈BC/SAC运行结果](agent/training/evolution/isaac-rule-feedback.md) · [复现](../tutorials/isaac_rule_feedback.md)。
@@ -142,9 +156,9 @@ RealSense AprilTag：[数据流、坐标与控制约定](marker_detect.md) → [
 | 规划和验收真机触觉数据 | [触觉观测、录制与可视化验证需求](design/tactile-observation-requirements.md) |
 | 播包时查看触觉箭头 | [操作入口](../tutorials/ros_observation_interface.md#播放时实时查看触觉向量) → [当前机制](agent/hardware/evolution/tactile-live.md) |
 | 同屏查看相机和触觉 | [原图、128 ROI 与双指向量](../tutorials/ros_observation_interface.md#同时查看相机与触觉) |
-| 查找 OMI 之外的工具和资源 | [工作区总索引](../../README.md) → [本地资源接口](agent/interfaces/local-resources.md) |
+| 查找 OMI 之外的工具和资源 | [统一开发工作区](../README.md) → [本地资源接口](agent/interfaces/local-resources.md) |
 
 现有 [A 臂实验报告](a_arm_reach.md) 保存可复现实验与证据；[早期技术调查](tianji_hil_rl.md) 保留当时的 SDK 和参考项目分析。功能的**当前事实**由 `agent/*/evolution/` 维护，避免把早期计划误认为现状。
 
 同级的 `ros2_camera_clip_tools/`、参考仓库、厂商 SDK 和工作区外数据统一由
-[工作区总索引](../../README.md)登记；不要只在某篇专题文档中留下无法反向发现的路径。
+[统一开发工作区](../README.md)登记；不要只在某篇专题文档中留下无法反向发现的路径。

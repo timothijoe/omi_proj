@@ -20,7 +20,7 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
                 batch_size=256, min_online=1, min_demo=1, updates=None, publish_every=50,
                 device="cpu", wait_seconds=None, should_stop=lambda: False, alternating_episode=None,
                 update_delay=0., recorded_sources=(), max_updates_per_transition=None,
-                scripted_dataset=None, scripted_fraction=.5):
+                scripted_dataset=None, scripted_fraction=.5, agent_class=None):
     if min(capacity, batch_size, publish_every) < 1 or min_online < 0 or min_demo < 0 or (updates is not None and updates < 1):
         raise ValueError("invalid learner counts")
     if config.transport == "ros" and (min_demo < 1 or min_online < 1):
@@ -36,6 +36,9 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
         from omi_hil_rl.training.scripted_demonstrations import ScriptedDemonstrations, mixed_batch
         scripted = ScriptedDemonstrations(scripted_dataset, config.replay_contract(), split="training")
     run = Path(run)
+    from .checkpoint_archive import MARKER
+    if (run/MARKER).exists():
+        raise ValueError('checkpoint archives are immutable; create an explicit training fork')
     schedule = run / 'alternating_state.json'
     if schedule.exists():
         state = json.loads(schedule.read_text())
@@ -43,11 +46,12 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
                 (state.get('task') or {}).get('episode') != alternating_episode):
             raise ValueError('alternating run: learner may only run the current scheduler task')
     contract = config.replay_contract()
+    agent_type = agent_class or SAC
     with owner_lock(run, "learner"), TelemetryWriter(run, 'learner') as telemetry:
         telemetry.update(batch_size=batch_size, min_online=min_online, min_demo=min_demo,
                          publish_every=publish_every, device=device)
         if (run / "learner.pt").exists():
-            agent = SAC.restore(torch.load(run / "learner.pt", map_location=device, weights_only=True),
+            agent = agent_type.restore(torch.load(run / "learner.pt", map_location=device, weights_only=True),
                                 device=device, expected_contract=contract)
             if recipe is not None and recipe != agent.recipe:
                 raise ValueError("resume recipe mismatch")
@@ -60,7 +64,7 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
                 if sha256(pretrained) != recipe["pretrained_sha256"]:
                     raise ValueError("pretrained backbone hash mismatch")
             weights = torch.load(pretrained, map_location="cpu", weights_only=True) if pretrained else None
-            agent = SAC(recipe, contract, device=device, pretrained=weights)
+            agent = agent_type(recipe, contract, device=device, pretrained=weights)
         replay_dir = run / "replay"
         replay = (open_replay(replay_dir, expected_contract=contract)
                   if replay_dir.exists() else TransitionReplay(replay_dir, contract, capacity, prefetch=False))
@@ -176,6 +180,8 @@ def run_learner(run, config, *, recipe=None, pretrained=None, capacity=1000,
             # optimizer steps. Keep the last good checkpoint in that case.
             if not update_in_progress and published_any:
                 publish_monitored()
+                from .checkpoint_archive import archive_learner
+                archive_learner(run, agent)
 
 
 def main():

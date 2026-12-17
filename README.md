@@ -1,5 +1,14 @@
 # OMI：天机机械臂 Human-in-the-Loop RL
 
+## 统一插接项目基线
+
+本工作区是 OMI 插接项目的统一开发基底。项目以真机强化学习代码和运行链路为主体，后续将同一插接任务的 ShapeForge 感知、资产与仿真能力逐步迁入本仓库。StereoTacFormer 属于 OMI 真机策略线，已有真机验证经历；ShapeForge 中的 Flow Matching+RL 属于仿真策略线，当前只有仿真验证记录，不能据此视作已通过真机验证。
+
+迁移保留两个策略家族自己的观测和动作接口。当前已为 Flow Matching+RL 与 StereoTacFormer 建立可发现的插件入口，算法源码继续通过旧路径实现，便于保持已有训练和真机入口。目录整理不扩大算法的验证范围。大体量原始数据、检查点、标定和厂商 SDK 仍留在 Git 之外的本机/私有存储。
+
+新项目的目录与来源映射见[统一插接项目迁移方案](docs/architecture/unified-insertion-project.md)。
+本次复制与 StereoTacFormer 插件接入范围见[2026-12-17迁移记录](docs/architecture/migration-log-2026-12-17.md)。
+
 [SpacePilot用于BC/RL采集与在线交互](tutorials/spacepilot_hil.md)：原手柄默认保留，显式 `--input-device spacepilot` 切换；先逐键配置并预览。
 
 [2026-10-17 开发快照](docs/oct17_development_checkpoint.md)：SpacePilot、AprilTag跟随/标定、异步RL接入及起停响应诊断。当前先保存基线，未调整底层停止策略或阻抗参数。
@@ -15,7 +24,7 @@ ROS采集与新看板：[传感器教程](tutorials/sensor_collection.md) · [SD
 
 本项目的目标是在**天机 Marvin 机械臂**上建立真实机器 Human-in-the-Loop 强化学习系统。正式代码、设备适配、任务配置、数据与实验记录统一放在 `omi_proj/`。参考项目保留在兄弟目录：`hil_serl_projects/` 提供 HIL-SERL 与 LeRobot 实现，`cooking_proj/` 提供天机实机控制经验，`TJ_FX_ROBOT_CONTRL_SDK/` 提供厂商 SDK。
 
-已选定 **SDK A 臂（左臂）**，首个任务是 MuJoCo 中的末端定点到达，遥操作初始化采用终端键盘逐关节点动。天机场景来自 `cooking_proj` 的外部本地资产。先看 [工作区总索引](../README.md)、[文档总目录](docs/README.md)、[能力总表](docs/capabilities.md) 和 [操作教程](tutorials/README.md)；[HIL RL 四项复现审计](docs/hil_rl_reproduction.md)明确训练、干预、buffer 与策略改善的证据和缺口。旧的自包含七关节代理环境只用于接口单元测试。项目尚未连接或驱动真机。
+这个工程起步于天机 Marvin 机械臂的真机强化学习实验，之后围绕同一插接方向发展出仿真和更成熟的真机策略。早期 MuJoCo 到达实验仍保留作历史基线。StereoTacFormer 已从发布包接入此工程，来源版本有真机验证经验，当前副本完成离线检查。ShapeForge 的 Flow Matching+RL 按仿真验证版本管理，插接仿真环境待迁入。项目文档入口见[文档总目录](docs/README.md)。
 
 运行无硬件仿真测试：
 

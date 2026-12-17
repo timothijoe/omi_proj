@@ -1,7 +1,7 @@
 """Episode-seeded independent target and relative gripper-start sampling."""
 import numpy as np
-from omi_shapeforge.sim.initial_pose import validate_initial_pose
-from omi_shapeforge.sim.socket_pose import SocketPoseRange
+from omi_hil_rl.sim.initial_pose import validate_initial_pose
+from omi_hil_rl.sim.socket_pose import SocketPoseRange
 
 VERSION='socket-and-relative-gripper-v1'
 FIELDS={'socket_pose':('dx_mm','dy_mm','yaw_deg'),
@@ -21,7 +21,7 @@ def validate_reset_distribution(spec):
             if bounds.shape!=(2,) or not np.isfinite(bounds).all() or bounds[0]>bounds[1]:raise ValueError('finite ordered reset bounds required')
             result[group][name]=bounds.tolist()
     for endpoint in (0,1):
-        SocketPoseRange(5.,2.).resolve(0,{k:v[endpoint] for k,v in result['socket_pose'].items()})
+        SocketPoseRange(5.,5.).resolve(0,{k:v[endpoint] for k,v in result['socket_pose'].items()})
         validate_initial_pose({k:v[endpoint] for k,v in result['initial_pose'].items()})
     return result
 

@@ -12,6 +12,7 @@ import queue
 import sys
 import threading
 import time
+from time import sleep
 import uuid
 
 import numpy as np
@@ -45,6 +46,37 @@ def _policy_action(transport, candidate):
     if exploration is not None:
         candidate, transport.last_exploration = exploration.apply(candidate)
     return transport.config.physical_action(candidate)
+
+
+def stereo_boundary_ready(boundary,contract):
+    if boundary is None:return False
+    if 'stereo_geometry' not in contract['observations']:return True
+    if not isinstance(boundary[1],dict):return False
+    geometry=boundary[1].get('stereo_geometry')
+    if geometry is None:return False
+    geometry=np.asarray(geometry)
+    if list(geometry.shape)!=contract['observations']['stereo_geometry']['shape']:return False
+    minimum=contract.get('stereo_minimum_current_roi_valid_fraction',.1)
+    return bool(np.isfinite(geometry[-1]).all() and (geometry[-1,1]>0).mean()>=minimum)
+
+
+def update_terminal_boundary(transport,boundary,used_stamp,stop_ns,success,contract):
+    """Select a real later observation; never latch a zero-geometry placeholder."""
+    def ready(value):
+        if not stereo_boundary_ready(value,contract):return False
+        meta=value[0];reference=meta['observation_reference_ns']
+        if used_stamp is not None and reference<=used_stamp:return False
+        return not success or (reference>=stop_ns and (meta.get('eef_receive_ns') or -1)>=stop_ns)
+    if ready(boundary):return boundary
+    if transport.latest is None:return boundary
+    candidate=(dict(observation_present=True,
+        control_epoch=getattr(transport,'tag_follow_epoch',0),
+        observation_reference_ns=transport.latest[1],
+        eef_receive_ns=getattr(transport,'latest_eef_time',None),
+        **({'terminal_success_stop_ns':stop_ns} if success else {}),
+        **({'terminal_stop_ns':stop_ns} if getattr(transport,'spacepilot_schedule',None) is not None else {}),
+        command_send_ns=transport.node.get_clock().now().nanoseconds),transport.latest[0])
+    return candidate if ready(candidate) else boundary
 
 
 def choose_action(transport, used_stamp, verified):
@@ -245,6 +277,12 @@ class PeriodicAudit:
                             invalid_pairs=len(ticks)-statuses.count('matched_not_execution_confirmed'),
                             nonzero_action_ticks=sum(any(abs(value) > 1e-7 for value in tick['normalized_action'])
                                                      for tick in ticks),
+                            human_action_ticks=sum(t.get('action_source') == 'human' for t in ticks),
+                            human_nonzero_action_ticks=sum(t.get('action_source') == 'human' and
+                                any(abs(v) > 1e-7 for v in t['normalized_action']) for t in ticks),
+                            autonomous_arm_episode=bool(ticks) and all(t.get('action_source') == 'policy' for t in ticks),
+                            success_without_arm_intervention=bool(outcome.get('success')) and bool(ticks) and
+                                all(t.get('action_source') == 'policy' for t in ticks),
                             training_ready=False, schema='omi-periodic-audit-v1',
                             reason_for_separate_format='periodic velocity replacement; no legacy transition fabrication')
                         atomic_json(self.directory/'interruptions.json', interruptions)
@@ -284,7 +322,10 @@ class PeriodicAudit:
                     if tick: tick()
             self.closed = True
         while self.thread.is_alive():
-            self.thread.join(.01)
+            # A native stereo stream has hundreds of callbacks per second.
+            # A 10ms pause per small callback burst starves service replies
+            # during a long disk export (Home and rosbag snapshot both time out).
+            self.thread.join(.001 if tick else .01)
             if tick: tick()
         if self.error:
             raise RuntimeError('periodic writer failed: '+self.error)
@@ -452,6 +493,10 @@ def run_periodic(actor, episodes, *, training=False):
                     selected = observation_action(transport, used_stamp, verified,
                                                   policy=getattr(actor, 'policy', True))
                     if selected is None:
+                        # Ready ROS callbacks can keep this loop continuously
+                        # runnable. Yield the GIL to Fast/Actor and audit workers
+                        # rather than making each CUDA launch compete with it.
+                        sleep(.001)
                         continue
                     action, source, gate, latest, used_stamp, inference_ms = selected
                     if arbitration_mode == 'after-inference' and last_owner is not None and source != last_owner:
@@ -510,6 +555,9 @@ def run_periodic(actor, episodes, *, training=False):
                 print('PERIODIC_STOP: '+str(exc), flush=True)
             finally:
                 boundary = None
+                stopped_monotonic = time.monotonic()
+                outcome.update(started_monotonic_s=started, stopped_monotonic_s=stopped_monotonic,
+                               elapsed_seconds=max(0., stopped_monotonic-started))
                 outcome['tag_follow_paused_seconds'] = follow_paused_seconds
                 # Drain must capture the episode boundary before any reset motion.
                 transport.tag_follow_inhibit = True
@@ -524,6 +572,8 @@ def run_periodic(actor, episodes, *, training=False):
                                      command_send_ns=transport.node.get_clock().now().nanoseconds), transport.latest[0])
                     if getattr(transport, 'spacepilot_schedule', None) is not None:
                         boundary[0]['terminal_stop_ns'] = stop_ns
+                    if outcome['success']:
+                        boundary[0]['terminal_success_stop_ns'] = stop_ns
                 transport.stop()
                 if boundary is not None:
                     boundary[0]['control_epoch'] = getattr(transport, 'tag_follow_epoch', 0)
@@ -564,21 +614,19 @@ def run_periodic(actor, episodes, *, training=False):
                         _banner('RL 回合异常停止：' + outcome['reason'], '31')
                 # Stop first; callbacks may finish late. Never wait in the send loop.
                 try:
-                    drain_until = time.monotonic()+.3
+                    stereo_success=outcome['success'] and 'stereo_geometry' in config.replay_contract()['observations']
+                    drain_started=time.monotonic()
+                    drain_until = drain_started+(1. if stereo_success else .3)
                     while time.monotonic() < drain_until:
                         transport._pump()
                         # Capture a following observation tick, without waiting for
                         # EEF freshness/causality, before permitting manual reset.
-                        if (transport.latest is not None and
-                                (used_stamp is None or transport.latest[1] > used_stamp) and
-                                (boundary is None or boundary[0]['observation_reference_ns'] <= (used_stamp or 0))):
-                            boundary = (dict(observation_present=True,
-                                control_epoch=getattr(transport, 'tag_follow_epoch', 0),
-                                observation_reference_ns=transport.latest[1],
-                                eef_receive_ns=getattr(transport, 'latest_eef_time', None),
-                                **({'terminal_success_stop_ns': stop_ns} if outcome['success'] else {}),
-                                **({'terminal_stop_ns': stop_ns} if getattr(transport, 'spacepilot_schedule', None) is not None else {}),
-                                command_send_ns=transport.node.get_clock().now().nanoseconds), transport.latest[0])
+                        boundary=update_terminal_boundary(transport,boundary,used_stamp,stop_ns,
+                            outcome['success'],config.replay_contract())
+                        if (stereo_success and time.monotonic()-drain_started>=.3 and
+                                stereo_boundary_ready(boundary,config.replay_contract()) and
+                                boundary[0]['observation_reference_ns']> (used_stamp or 0) and
+                                (boundary[0].get('eef_receive_ns') or -1)>=stop_ns):break
                 finally:
                     transport.receipt_hook = None
                     transport.observation_hook = None
@@ -592,6 +640,8 @@ def run_periodic(actor, episodes, *, training=False):
                     save_seconds = time.monotonic() - save_started
                     actor.state('EPISODE_RECORDED', audit=result, save_seconds=save_seconds)
                     print('PERIODIC_SAVED: '+json.dumps(result), flush=True)
+                    if training and stereo_success and not result.get('success_label_recorded'):
+                        raise RuntimeError('Success was marked but no valid stereo terminal transition was recorded; episode quarantined and training stopped')
                     if training and not getattr(transport, 'collect_human', False):
                         transitions = result.get('transitions', 0)
                         if result.get('training_ready'):

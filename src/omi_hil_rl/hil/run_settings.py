@@ -45,7 +45,7 @@ def parse_settings(parser, section, argv=None):
                 raise ValueError('Invalid ROS environment settings')
             actions = {a.dest:a for a in parser._actions}
             for key,value in document[section].items():
-                if key not in actions or key in ('help','settings','print_settings','execute','enable_policy','probe_only','initialize_from'):
+                if key not in actions or key in ('help','settings','print_settings','execute','enable_policy','probe_only','initialize_from','inference_only','evaluation_output'):
                     raise ValueError('Unknown or CLI-only setting: '+key)
                 action = actions[key]
                 option = action.option_strings[0]
@@ -70,6 +70,8 @@ def parse_settings(parser, section, argv=None):
         except (OSError,ValueError,TypeError) as exc:
             parser.error(str(exc))
     args = parser.parse_args(tokens+argv)
+    if getattr(args, 'inference_only', False) and hasattr(args, 'exploration_noise_std'):
+        args.exploration_noise_std = 0.
     args._settings_document = document
     args._settings_info = info
     args._settings_effective = _json_safe({k:v for k,v in vars(args).items() if not k.startswith('_')})
@@ -118,6 +120,11 @@ def verify_session_settings(args):
         raise ValueError('Settings/session mismatch: BC source directory')
     if expected.get('replay_backend') == 'cached' and session.get('replay_backend') != 'omi-cached-dual-replay-v1':
         raise ValueError('Settings/session mismatch: replay backend')
+    if 'seed_index' in expected:
+        seed_path = (ROOT/expected['seed_index']).resolve()
+        if (report.get('seed_index') != str(seed_path) or
+                report.get('seed_index_sha256') != hashlib.sha256(seed_path.read_bytes()).hexdigest()):
+            raise ValueError('Settings/session mismatch: seed index')
     if 'cache_target_gib' in expected or 'cache_limit_gib' in expected:
         replay = json.loads((folder/'replay/manifest.json').read_text())
         for key,stored in (('cache_target_gib','cache_bytes'),('cache_limit_gib','memory_limit_bytes')):

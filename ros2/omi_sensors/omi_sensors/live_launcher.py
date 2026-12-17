@@ -53,6 +53,9 @@ def main():
     parser.add_argument('--sdk-root', type=Path)
     parser.add_argument('--publish-raw', action='store_true',
                         help='grid mode: additionally publish original raw images on /omi/tactile/{a,b}/raw')
+    parser.add_argument('--raw-data', action='store_true', help='opt in to full wrist / tactile fields and raw images; preserve normal ROI/grid outputs')
+    parser.add_argument('--wrist-jpeg', action='store_true',
+                        help='camera: also publish the original wrist JPEG bytes on /omi/wrist/color/jpeg')
     parser.add_argument('--tactile-depth', action=argparse.BooleanOptionalAction, default=None,
                         help='enable SDK tactile depth and depth topics (not RealSense depth)')
     parser.add_argument('--tactile-wrench', action=argparse.BooleanOptionalAction, default=None,
@@ -65,6 +68,10 @@ def main():
     args = parser.parse_args()
     if args.tactile_mode is None:
         args.tactile_mode = 'grid24x16' if args.component == 'tactile' else 'full'
+    if args.raw_data and args.component not in ('camera', 'tactile'):
+        parser.error('--raw-data requires component camera or tactile')
+    if args.raw_data and args.component == 'tactile' and args.tactile_mode != 'grid24x16':
+        parser.error('--raw-data requires grid24x16 so normal outputs remain available')
     if args.tactile_depth is None:
         args.tactile_depth = args.tactile_mode == 'grid24x16'
     if args.tactile_wrench is None:
@@ -109,12 +116,18 @@ def main():
                 mode_args = [] if args.tactile_mode == 'full' else ['--tactile-mode', args.tactile_mode]
                 if args.publish_raw:
                     mode_args += ['--publish-raw']
+                if args.raw_data:
+                    mode_args += ['--publish-full', '--publish-raw']
                 commands.append(base+['live', *mode_args])
             if args.component in ('all', 'camera'):
                 commands.append([sys.executable, '-m', 'omi_sensors.wrist_live', '--host', args.host,
                     '--pc-host', args.pc_host, '--fps', str(args.camera_fps), '--image-mode', args.image_mode,
                     '--buffer-mode', args.camera_buffer, '--buffer-frames', str(args.camera_buffer_frames),
                     '--buffer-mib', str(args.camera_buffer_mib)])
+                if args.raw_data:
+                    commands[-1] += ['--publish-full']
+                if args.wrist_jpeg:
+                    commands[-1] += ['--publish-jpeg']
             if args.component in ('all', 'view') and not args.no_rviz:
                 import yaml
                 rviz = yaml.safe_load((root/'ros2/omi_sensors/config/daimon_live.rviz').read_text())
@@ -133,7 +146,8 @@ def main():
                                       'ROS_DOMAIN_ID', 'ROS_LOCALHOST_ONLY', 'ROS_AUTOMATIC_DISCOVERY_RANGE',
                                       'OMI_SENSOR_DISCOVERY_RANGE') if k in child_env},
                                   'image_mode': args.image_mode, 'image_topic': TOPICS[args.image_mode],
-                                  'tactile_mode': args.tactile_mode, 'publish_raw': args.publish_raw or args.tactile_mode == 'full',
+                                  'raw_data': args.raw_data,
+                                  'tactile_mode': args.tactile_mode, 'publish_raw': args.publish_raw or args.raw_data or args.tactile_mode == 'full',
                                   'tactile_topic_root': topic_root(args.tactile_mode)}, indent=2))
                 return 0
             print('REAL hardware %s -> %s | ROS domain %s | %s | NO MOTION / NO RECORDING' %

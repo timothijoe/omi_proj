@@ -18,12 +18,14 @@ def prepare(bc_run, run, *, capacity=4000, intervention_capacity=2000, warmup=10
             replay_backend='disk', cache_target_gib=16., cache_limit_gib=20., recorded_sources=(), weights_only=False,
             episode_seconds=None, train_tactile_encoder=False, train_fusion_layer=False,
             encoder_learning_rate=1e-5, max_total_episodes=None, critic_learning_rate=3e-4,
-            discount=.98, target_tau=.005, critic_actor_ratio=2, image_augmentation=True):
+            discount=.98, target_tau=.005, critic_actor_ratio=2, image_augmentation=True, seed_index=None):
     bc_run, run = Path(bc_run).resolve(), Path(run).resolve()
     if run.exists():
         raise ValueError('use a new RL run; existing BC/RL runs are never overwritten')
     if weights_only and (replay_backend != 'cached' or recorded_sources):
         raise ValueError('weights-only requires cached replay and no recorded sources')
+    if weights_only and seed_index is not None:
+        raise ValueError('weights-only cannot import a seed index')
     if max_total_episodes is not None and (type(max_total_episodes) is not int or max_total_episodes < 1):
         raise ValueError('max total episodes must be a positive integer')
     state = torch.load(bc_run/'actor.pt', map_location='cpu', weights_only=True)
@@ -39,8 +41,9 @@ def prepare(bc_run, run, *, capacity=4000, intervention_capacity=2000, warmup=10
         config = replace(config, episode_seconds=episode_seconds)
     contract = config.replay_contract()
     # Never read the historical data index in weights-only mode.
+    dataset_path = Path(seed_index).resolve() if seed_index is not None else bc_run/'dataset.json'
     dataset = (dict(episodes=[], training_data_policy='new_session_only') if weights_only
-               else json.loads((bc_run/'dataset.json').read_text()))
+               else json.loads(dataset_path.read_text()))
     entries = [e for e in dataset['episodes'] if e.get('split') == 'training']
     if (not entries and not weights_only) or min(capacity, intervention_capacity) < 1:
         raise ValueError('training samples and positive capacities required')
@@ -132,6 +135,8 @@ def prepare(bc_run, run, *, capacity=4000, intervention_capacity=2000, warmup=10
                   encoder_freeze_policy=protection,
                   historical_seed_is_not_new_robot_experience=True,
                   weights_only=weights_only,
+                  seed_index=str(dataset_path) if seed_index is not None else None,
+                  seed_index_sha256=sha256(dataset_path) if seed_index is not None else None,
                   episode_seconds=config.episode_seconds, source_episode_seconds=source_episode_seconds,
                   max_total_episodes=max_total_episodes,
                   replay_backend=backend_version)
@@ -174,6 +179,8 @@ def main():
                    help='read-only BC/collection run to index automatically; cached replay only')
     p.add_argument('--weights-only', action='store_true',
                    help='inherit only BC weights; cached Demo/RL start empty, no historical data sources')
+    p.add_argument('--seed-index', type=Path,
+                   help='explicit validated demonstration index, without modifying the original BC dataset')
     p.add_argument('--episode-seconds', type=float,
                    help='New episode duration; preserves exact BC tensors and original seed labels')
     from .run_settings import parse_settings, save_settings_snapshot
@@ -188,7 +195,7 @@ def main():
                             train_fusion_layer=a.train_fusion_layer, encoder_learning_rate=a.encoder_learning_rate,
                             max_total_episodes=a.max_total_episodes, critic_learning_rate=a.critic_learning_rate,
                             discount=a.discount, target_tau=a.target_tau, critic_actor_ratio=a.critic_actor_ratio,
-                            image_augmentation=a.image_augmentation)), flush=True)
+                            image_augmentation=a.image_augmentation, seed_index=a.seed_index)), flush=True)
     save_settings_snapshot(a, 'prepare')
 
 

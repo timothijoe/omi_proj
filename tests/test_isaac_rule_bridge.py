@@ -6,7 +6,7 @@ from omi_hil_rl.training.isaac_client import make_contract
 from omi_hil_rl.training.sim_feedback_contract import supported_rule_simulation
 from omi_hil_rl.training.transition_replay import TransitionReplay,CONTRACT_KEYS
 from omi_hil_rl.hil.exchange import EpisodeSpool
-from omi_shapeforge.sim.isaac_ipc import send,receive
+from omi_hil_rl.sim.isaac_ipc import send,receive
 
 
 def contract(tmp_path):

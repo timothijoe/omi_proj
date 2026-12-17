@@ -101,6 +101,15 @@ class RosTransport:
         if health_check:
             health_check()
         self.rclpy.spin_once(self.node, timeout_sec=.005)
+        # Stereo IR and recorder metadata add many callbacks. Drain a bounded
+        # burst before assembling windows, rather than doing all image/history
+        # work between every individual callback and accumulating sensor lag.
+        callback_budget = getattr(self,'ros_callback_budget_ms',0.)
+        if callback_budget > 0:
+            until = time.monotonic()+callback_budget/1000.
+            for _ in range(3):
+                if time.monotonic() >= until:break
+                self.rclpy.spin_once(self.node,timeout_sec=0.)
         self.connected = self.pad.poll()
         transitions = getattr(self.pad, 'button_events', ())
         if getattr(self, 'log_buttons', False):
@@ -133,6 +142,9 @@ class RosTransport:
             reference = self.next_reference + ((now - self.next_reference) // 100_000_000) * 100_000_000
             self.next_reference = reference + 100_000_000
             window, status = self.runtime.window(reference)
+            stereo_history = getattr(self, 'stereo_header_history', None)
+            if stereo_history is not None:
+                status['history_source_headers'] = stereo_history.update(reference, status)
             self.latest_status = status  # Keep failed-window reasons for startup diagnostics too.
             self.latest = None  # A failed window must not leave an old observation selectable.
             if window is not None and (getattr(self, 'observation_driven', False) or window[1].all()):
@@ -154,6 +166,12 @@ class RosTransport:
                     self._next_timing_log = time.monotonic()+1.
         elif now < self.next_reference - 100_000_000:
             raise InteractionUnavailable("ROS clock moved backwards")
+        self._pump_policy()
+        self._update_monitor()
+
+    def _pump_policy(self):
+        """Arbitrate an already assembled observation (also used by stereo RL)."""
+        follow = getattr(self, 'tag_follow', None)
         pipeline = getattr(self, 'policy_pipeline', None)
         if pipeline is not None:
             rb = bool(self.pad.buttons.get(BTN_TR, False))
@@ -177,6 +195,7 @@ class RosTransport:
                     (after_inference or not getattr(self, 'observation_driven', False) or
                      self.latest[1] > getattr(self, '_policy_resume_after', -1))):
                 pipeline.offer(*self.latest)
+    def _update_monitor(self):
         monitor = getattr(self, 'telemetry', None)
         if monitor is not None and time.monotonic() >= getattr(self, '_next_monitor', 0.):
             from .telemetry import transport_snapshot

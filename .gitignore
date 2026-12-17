@@ -2,7 +2,27 @@
 __pycache__/
 .pytest_cache/
 *.egg-info/
+build/
+dist/
 data/
+models/
+weights/
+runs/
+outputs/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npz
+*.npy
+*.bag
+*.mcap
+*.db3
+*.h5
+*.hdf5
+*.mp4
+*.avi
+configs/runtime/
 local/
 logs/
 logs_pc_flux/
@@ -10,3 +30,8 @@ handeye_result/
 ros2/arm_delta_cmd/build/
 ros2/arm_delta_cmd/install/
 ros2/arm_delta_cmd/log/
+
+# This Python package contains record readers, alongside a data-like directory name.
+!/attention_insertion/data/
+/attention_insertion/data/*
+!/attention_insertion/data/*.py

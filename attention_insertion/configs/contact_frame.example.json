@@ -1,0 +1,9 @@
+{
+  "schema": "attention-contact-frame-v1",
+  "note": "占位示例：A 与 TCP 重合，只用于跑通链路。正式 T_E_A 由标注结果生成。",
+  "tcp": {"calib_mode": "measure", "tool_xyzabc": [5.0, 0.0, 200.0, -180.0, -90.0, 0.0]},
+  "T_E_A": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+  "source": "placeholder_identity",
+  "grasp_id": null,
+  "created": null
+}

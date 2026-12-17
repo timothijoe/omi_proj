@@ -11,11 +11,15 @@ if [[ ! -f "$omi_ros_setup" ]]; then
 fi
 source "$omi_ros_setup"
 
-omi_marvin_local="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/local/ros2/marvin_msgs_ws/install/local_setup.bash"
+omi_ros_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+omi_marvin_local="$omi_ros_root/local/ros2/robot_controller_ws/install/local_setup.bash"
+if [[ ! -f "$omi_marvin_local" ]]; then
+    omi_marvin_local="$omi_ros_root/local/ros2/marvin_msgs_ws/install/local_setup.bash"
+fi
 if [[ -z "${OMI_MARVIN_MSGS_SETUP:-}" && -f "$omi_marvin_local" ]]; then
     export OMI_MARVIN_MSGS_SETUP="$omi_marvin_local"
 fi
-unset omi_marvin_local
+unset omi_marvin_local omi_ros_root
 
 if [[ -n "${OMI_MARVIN_MSGS_SETUP:-}" ]]; then
     if [[ ! -f "$OMI_MARVIN_MSGS_SETUP" ]]; then

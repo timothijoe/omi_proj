@@ -155,11 +155,22 @@ class SAC:
     Timeout dones are masked by the replay sampler; successes disable bootstrap.
     The caller controls critic/actor update ratio, by default two to one.
     """
+    model_version = VERSION
+
+    def create_encoder(self, recipe):
+        return Encoder(recipe)
+
+    def trainable_encoder_modules(self):
+        modules = []
+        if self.train_tactile_encoder: modules.append(self.actor.encoder.model.touch)
+        if self.train_fusion_layer: modules.append(self.actor.encoder.model.head)
+        return modules
+
     def __init__(self, recipe, contract, *, device="cpu", learning_rate=3e-4,
                  gamma=.98, tau=.005, critic_actor_ratio=2, pretrained=None, image_augmentation=True,
                  freeze_encoder=False, critic_warmup_updates=0, bc_weight=0., actor_learning_rate=None,
                  train_tactile_encoder=False, train_fusion_layer=False, encoder_learning_rate=1e-5,
-                 bc_axis_weights=None):
+                 bc_axis_weights=None, bc_anchor_weight=0.):
         if recipe["encoder"] == "synthetic-test" and contract["config"]["transport"] != "fake":
             raise ValueError("synthetic encoder is forbidden for real observations")
         if not 0 <= gamma <= 1 or not 0 < tau <= 1 or critic_actor_ratio < 1:
@@ -174,6 +185,9 @@ class SAC:
         self.device = torch.device(device)
         if critic_warmup_updates < 0 or not math.isfinite(bc_weight) or bc_weight < 0:
             raise ValueError('invalid BC protection settings')
+        if not math.isfinite(bc_anchor_weight) or bc_anchor_weight<0:
+            raise ValueError('invalid BC anchor weight')
+        self.bc_anchor_weight=float(bc_anchor_weight)
         if critic_warmup_updates and not freeze_encoder:
             raise ValueError('critic warmup requires a frozen shared encoder')
         if (train_tactile_encoder or train_fusion_layer) and (not freeze_encoder or recipe['encoder'] != 'current9stack'):
@@ -196,7 +210,7 @@ class SAC:
             raise ValueError('invalid actor learning rate')
         self.bc_reference = None
         self.bc_provenance = None
-        encoder = Encoder(recipe)
+        encoder = self.create_encoder(recipe)
         self.actor, self.critic = Actor(recipe, encoder), Critics(recipe, encoder)
         if pretrained is not None:
             encoder.initialize_pretrained(pretrained)
@@ -204,10 +218,9 @@ class SAC:
             encoder.requires_grad_(False)
         # Include tactile weights in the optimizer from construction, even while
         # warmup suppresses their gradients; this keeps restore param groups stable.
-        if train_tactile_encoder:
-            encoder.model.touch.requires_grad_(True)
-        if train_fusion_layer:
-            encoder.model.head.requires_grad_(True)
+        encoder_modules = self.trainable_encoder_modules()
+        for module in encoder_modules:
+            module.requires_grad_(True)
         self.actor.to(self.device).eval()
         self.critic.to(self.device).eval()
         self.target = deepcopy(self.critic).requires_grad_(False).eval()
@@ -216,7 +229,7 @@ class SAC:
         # detaches it; our fused proprio adapter differs from the reference's
         # separately trainable proprio branch. Standalone BC can still train it.
         self.actor_optimizer = torch.optim.Adam(self.actor.head.parameters(), lr=self.actor_learning_rate)
-        if train_tactile_encoder or train_fusion_layer:
+        if encoder_modules:
             self.critic_optimizer = torch.optim.Adam([
                 dict(params=list(self.critic.heads.parameters()), lr=learning_rate),
                 dict(params=[p for p in encoder.parameters() if p.requires_grad], lr=encoder_learning_rate)])
@@ -229,10 +242,8 @@ class SAC:
         self._configure_encoder_gradients()
 
     def _configure_encoder_gradients(self):
-        if self.train_tactile_encoder:
-            self.actor.encoder.model.touch.requires_grad_(self.updates >= self.critic_warmup_updates)
-        if self.train_fusion_layer:
-            self.actor.encoder.model.head.requires_grad_(self.updates >= self.critic_warmup_updates)
+        for module in self.trainable_encoder_modules():
+            module.requires_grad_(self.updates >= self.critic_warmup_updates)
 
     def observation(self, obs, *, single=False):
         return {key: torch.as_tensor(value, device=self.device).unsqueeze(0) if single
@@ -256,7 +267,7 @@ class SAC:
         """Fresh SAC only: copy the entire BC actor and synchronize target encoder."""
         if self.updates or self.actor_optimizer.state or self.critic_optimizer.state:
             raise ValueError('BC initialization requires a fresh learner')
-        if state['version'] != VERSION or state['contract'] != self.contract or state['recipe'] != self.recipe:
+        if state['version'] != self.model_version or state['contract'] != self.contract or state['recipe'] != self.recipe:
             raise ValueError('BC architecture/contract/recipe mismatch')
         self.actor.load_state_dict(state['actor'], strict=True)
         self.target.load_state_dict(self.critic.state_dict(), strict=True)
@@ -273,6 +284,8 @@ class SAC:
         actor_update = self.updates + 1 > self.critic_warmup_updates and (self.updates + 1) % self.ratio == 0
         if self.bc_weight and actor_update and (human_batch is None or self.bc_reference is None):
             raise ValueError('protected actor update requires human batch and frozen BC reference')
+        if self.bc_anchor_weight and actor_update and self.bc_reference is None:
+            raise ValueError('BC anchoring requires frozen BC reference')
         self._configure_encoder_gradients()
         tactile_trainable = bool(self.train_tactile_encoder and self.updates >= self.critic_warmup_updates)
         obs, nxt = self.observation(batch.observations), self.observation(batch.next_observations)
@@ -330,6 +343,12 @@ class SAC:
                         bc_loss=(squared*torch.tensor(self.bc_axis_weights,device=self.device,dtype=squared.dtype)).mean()
                     actor_loss = actor_loss + self.bc_weight * bc_loss
                     metrics['bc_loss'] = float(bc_loss.detach())
+                if self.bc_anchor_weight:
+                    with torch.no_grad():reference=self.bc_reference.sample(obs,True)[0]
+                    anchored=self.actor.sample(obs,True,detach_encoder=True)[0]
+                    anchor_loss=F.mse_loss(anchored,reference)
+                    actor_loss=actor_loss+self.bc_anchor_weight*anchor_loss
+                    metrics['bc_anchor_loss']=float(anchor_loss.detach())
                 self._optimize(self.actor_optimizer, actor_loss, self.actor.head.parameters())
             finally:
                 for parameter, flag in zip(self.critic.parameters(), flags):
@@ -347,7 +366,7 @@ class SAC:
         return metrics
 
     def checkpoint(self):
-        return dict(version=VERSION, recipe=self.recipe, contract=self.contract, updates=self.updates,
+        state=dict(version=self.model_version, recipe=self.recipe, contract=self.contract, updates=self.updates,
             hyperparameters=dict(learning_rate=self.learning_rate, gamma=self.gamma, tau=self.tau, critic_actor_ratio=self.ratio,
                                  image_augmentation=self.image_augmentation, freeze_encoder=self.freeze_encoder,
                                  critic_warmup_updates=self.critic_warmup_updates, bc_weight=self.bc_weight,
@@ -364,10 +383,13 @@ class SAC:
             numpy_rng=[np.random.get_state()[0], np.random.get_state()[1].tolist(),
                        *np.random.get_state()[2:]],
             cuda_rng=torch.cuda.get_rng_state_all() if self.device.type == "cuda" else [])
+        if self.bc_anchor_weight:
+            state['hyperparameters']['bc_anchor_weight']=self.bc_anchor_weight
+        return state
 
     @classmethod
     def restore(cls, state, *, device="cpu", expected_contract=None):
-        if state["version"] != VERSION or (expected_contract is not None and state["contract"] != expected_contract):
+        if state["version"] != cls.model_version or (expected_contract is not None and state["contract"] != expected_contract):
             raise ValueError("SAC checkpoint/contract mismatch; v1 requires a new v2 run, not --resume")
         for key, value in state['actor'].items():
             if key.startswith('encoder.') and not torch.equal(value, state['critic'][key]):

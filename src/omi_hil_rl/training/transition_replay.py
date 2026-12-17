@@ -171,6 +171,11 @@ class TransitionReplay:
                 key: _array(values[key], space, f"{name}.{key}")[None]
                 for key, space in self.buffer.observation_space.spaces.items()
             })
+            if 'stereo_geometry' in self.contract['observations']:
+                coverage=np.asarray(values['stereo_geometry'])[-1,1]
+                minimum=self.contract.get('stereo_minimum_current_roi_valid_fraction',.1)
+                if float((coverage>0).mean())<minimum:
+                    raise ValueError('missing current stereo geometry in '+name)
         action = _array(record.get("executed_action"), self.buffer.action_space, "executed_action")
         metadata = dict(transition_episode=episode.encode("utf-8"), transition_step=step,
                         observation_time_ns=stamp, next_observation_time_ns=next_stamp)

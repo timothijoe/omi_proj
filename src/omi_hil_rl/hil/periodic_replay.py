@@ -43,7 +43,7 @@ def timing_diagnostics(tick, following, receipts, interruptions):
     return reasons
 
 
-def eligibility(tick, following, receipts, interruptions, *, timing_policy='strict'):
+def eligibility(tick, following, receipts, interruptions, *, timing_policy='strict', allow_short_success=False):
     if following is None or not tick['observation_present'] or not following['observation_present']:
         return 'missing_observation'
     # An external positioning interval is a data boundary even when timestamps
@@ -52,14 +52,22 @@ def eligibility(tick, following, receipts, interruptions, *, timing_policy='stri
         return 'tag_follow_boundary'
     start, end = tick['observation_reference_ns'], following['observation_reference_ns']
     send = tick['command_send_ns']
+    if end <= start:
+        return ('manual_reused_observation' if tick.get('manual_timing') or following.get('manual_timing')
+                else 'nonincreasing_observation_time')
+    short_success = False
     if (tick.get('manual_timing') or following.get('manual_timing')):
         # Fast edges can reuse an observation or shorten a velocity interval.
         # Keep all commands in audit, but never invent a 100ms training step.
-        if end <= start:
-            return 'manual_reused_observation'
         interval_end = following.get('terminal_stop_ns', following['command_send_ns'])
-        if not 80_000_000 <= interval_end - send <= 150_000_000:
-            return 'manual_edge_or_gap_interval'
+        interval = interval_end - send
+        if not 80_000_000 <= interval <= 150_000_000:
+            # A real success stops immediately, so its FINAL accepted command
+            # can be shorter than 80ms. Never extend it to a fictitious 100ms.
+            short_success = (allow_short_success and 0 < interval < 80_000_000 and
+                             following.get('terminal_success_stop_ns') == interval_end)
+            if not short_success:
+                return 'manual_edge_or_gap_interval'
         if any(send <= t < following['command_send_ns'] for t in interruptions):
             return 'manual_interrupted_interval'
     diagnostic = timing_policy == 'diagnostic_only_v1'
@@ -89,6 +97,19 @@ def eligibility(tick, following, receipts, interruptions, *, timing_policy='stri
     if not diagnostic and receipt['timestamp_ns']-send > 50_000_000:
         return 'acceptance_too_late'
     stop = following.get('terminal_success_stop_ns')
+    if short_success:
+        stamp = receipt.get('timestamp_ns', -1)
+        eef = following.get('eef_receive_ns')
+        if not send <= stamp < stop <= end:
+            return 'terminal_stop_before_acceptance'
+        if stamp-send > 50_000_000:
+            return 'acceptance_too_late'
+        if eef is None or not stop <= eef <= end:
+            return 'missing_post_success_eef'
+        for item in matches:
+            stamp = item.get('timestamp_ns', 0)
+            if stamp < stop and (not item.get('accepted') or item.get('status') in ('queue_replaced', 'queue_cancelled')):
+                return 'receiver_rejected_interval'
     if not diagnostic and stop is not None and not receipt['timestamp_ns'] < stop <= end:
         return 'terminal_stop_before_acceptance'
     eef = following.get('eef_receive_ns')
@@ -112,7 +133,8 @@ def convert(directory, run, contract, version, ticks, receipts, interruptions, b
         return dict(training_ready=False, transitions=0, segments=[], excluded={'abnormal_end': len(ticks)})
     boundary_meta = boundary[0] if boundary else None
     statuses = [eligibility(t, ticks[i+1] if i+1 < len(ticks) else boundary_meta, receipts, interruptions,
-                            timing_policy=timing_policy)
+                            timing_policy=timing_policy,
+                            allow_short_success=bool(i+1 == len(ticks) and outcome['reason'] == 'success' and outcome['success']))
                 for i, t in enumerate(ticks)]
     diagnostics = [timing_diagnostics(t, ticks[i+1] if i+1 < len(ticks) else boundary_meta, receipts, interruptions)
                    for i, t in enumerate(ticks)]
@@ -144,14 +166,27 @@ def convert(directory, run, contract, version, ticks, receipts, interruptions, b
                 if not cameras[:, 0].all() or (contract['config']['wrist_camera'] == 'required'
                                               and not cameras[:, 1].all()):
                     raise ValueError('missing camera')
+                if 'stereo_geometry' in contract['observations']:
+                    coverage=obs['stereo_geometry'][-1,1]
+                    minimum=contract.get('stereo_minimum_current_roi_valid_fraction',.1)
+                    if float((coverage>0).mean())<minimum:
+                        raise ValueError('missing current stereo geometry')
             action = _array(ticks[i]['normalized_action'], action_space, 'action')
             from omi_hil_rl.real.sdk_action import output_action
             wire = output_action(action.astype(np.float64)*np.asarray(contract['physical_action_scale']),
                                  contract['config']['sdk_convention'])
             if not np.allclose(wire, ticks[i]['wire_action'], rtol=1e-6, atol=1e-8):
                 raise ValueError('wire/action mismatch')
-        except (ValueError, KeyError, TypeError):
-            statuses[i] = 'invalid_observation_or_action'
+        except (ValueError, KeyError, TypeError) as exc:
+            statuses[i] = ('missing_stereo_geometry' if str(exc)=='missing current stereo geometry'
+                           else 'invalid_observation_or_action')
+
+    if ('stereo_geometry' in contract['observations'] and outcome['success'] and
+            (not statuses or statuses[-1] != 'valid')):
+        excluded=Counter(s for s in statuses if s!='valid')
+        excluded['successful_episode_missing_terminal']=1
+        return dict(training_ready=False,transitions=0,segments=[],excluded=dict(excluded),
+                    success_label_recorded=False)
 
     for i, status in enumerate(statuses):
         if status != 'valid':
@@ -177,6 +212,10 @@ def convert(directory, run, contract, version, ticks, receipts, interruptions, b
                     timing_policy=timing_policy, timing_diagnostics=diagnostics[i],
                     next_eef_receive_ns=following.get('eef_receive_ns'),
                     terminal_success_stop_ns=following.get('terminal_success_stop_ns'),
+                    terminal_boundary_policy=('explicit_success_short_command_v1' if success and
+                        tick.get('manual_timing') and
+                        following.get('terminal_stop_ns', following['command_send_ns'])-tick['command_send_ns'] < 80_000_000
+                        else None),
                     command_id=tick['command_id'], command_trace=tick['command_trace'],
                     receipts=[r for r in receipts if r.get('command_id') == tick['command_id']],
                     semantics='accepted_command_not_measured_displacement')))

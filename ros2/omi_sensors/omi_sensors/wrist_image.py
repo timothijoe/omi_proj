@@ -30,3 +30,9 @@ def prepare_image(image, mode):
         metadata.update(roi_xywh=None, processing_version='wrist-full-v1', resize='none')
     metadata['output_size_wh'] = [value.shape[1], value.shape[0]]
     return value, metadata
+
+
+def prepare_outputs(image, mode, publish_full=False):
+    """Retain the same decoded frame for optional full publication; no second capture."""
+    value, metadata = prepare_image(image, mode)
+    return value, metadata, image if publish_full and mode != 'full' else None

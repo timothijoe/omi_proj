@@ -1,5 +1,15 @@
 # Training 当前摘要
 
+2026-12-10 [偶发安装偏差仿真预设与 RL 准入](../../../../omi_shapeforge/docs/chronicles/2026-12-10-operating-mix-rl-preset.md) 已启用；两批大偏差各从 Flow IL 的 0/16 提升到 16/16，小偏差动作与冻结策略一致。
+
+2026-12-10 [中等安装偏差的难度校准与六组复测](../../../../omi_shapeforge/docs/chronicles/2026-12-10-moderate-mount-factorial.md)：外档设为 ±0.22 mm，Flow IL + PPO 在六组中领先，两批平均成功率 91.7% 和 89.6%。另取 7/8 小偏差、1/8 较大偏差的独立部署档，Flow IL + PPO 为 87.0% / 85.4%，冻结 Flow IL 为 87.5% / 85.9%。
+
+2026-12-10 [五点完整策略的 2×3 混合安装偏差对照](../../../../omi_shapeforge/docs/chronicles/2026-12-10-mixed-mount-factorial.md)：三个训练种子、等预算、两批独立各 64 初态。普通 IL + GRPO 与 Flow IL + PPO 在六组中领先，冻结 Flow IL 两批均为 50%。
+
+2026-12-10 [PPO 与 SAC 六轴终局奖励对照](../../../../omi_shapeforge/docs/chronicles/2026-12-10-pose6-ppo-sac.md)：同一 Flow IL 起点，5,504 步后 PPO 在 ±2° 和 ±5° 各成功 32/32；本次 SAC 各为 0/32。在线训练全程自主。
+
+2026-12-10：[local_v11 局部插入的 Flow IL、Q 引导 RL 与 Flow-GRPO](../../../../omi_shapeforge/docs/agent/simulation/evolution/local-flow-insertion.md) 已完成训练及同初态闭环评测，含两档 GRPO 预算、权重与回放。
+
 2026-11-24：[50段多样化示范与BC验证](../../../../omi_shapeforge/docs/agent/simulation/evolution/diverse-demonstrations.md)完成：BC验证0/10、留出0/8；BC未达到预登记门槛，本轮未启动RL。dataset v2完整保存准备前缀但不模仿其动作，按需读取避免历史窗口常驻内存。
 
 

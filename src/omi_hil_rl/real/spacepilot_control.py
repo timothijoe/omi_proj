@@ -98,12 +98,19 @@ class EnableGate:
         self.reset()
 
     def reset(self):
+        self.motion_inhibited = False
+        self.last_nonzero_axes = None
+        self.axes_since = None
         self.held = False
         self.enabled = False
 
     def on_button(self, number, pressed):
         if number != self.button:
             return
+        if not pressed:
+            self.motion_inhibited = False
+            self.last_nonzero_axes = None
+            self.axes_since = None
         if self.mode == 'hold':
             self.enabled = bool(pressed)
         elif pressed and not self.held:
@@ -117,9 +124,27 @@ def selected_action(driver, gate, mapping, now):
         mode = 'disconnected'
     elif not gate.enabled:
         mode = 'idle'
+    elif gate.motion_inhibited:
+        mode = 'release_required'
     elif not 0 <= now - driver.last_motion <= .15:
+        # Keep manual ownership while suppressing motion until the enable is released.
+        if getattr(driver, 'hold_motion', False) and gate.last_nonzero_axes is not None:
+            gate.motion_inhibited = True
         mode = 'stale'
     else:
-        return 'human', mapping.action(driver.raw)
+        action = mapping.action(driver.raw)
+        if getattr(driver, 'hold_motion', False) and np.any(action):
+            axes = tuple(driver.raw)
+            if axes != gate.last_nonzero_axes:
+                gate.last_nonzero_axes = axes
+                gate.axes_since = now
+            # Also bound identical nonzero samples retransmitted with fresh timestamps.
+            if now - gate.axes_since >= .5:
+                gate.motion_inhibited = True
+                mapping.reset()
+                return 'release_required', np.zeros(6)
+        else:
+            gate.last_nonzero_axes = None
+        return 'human', action
     mapping.reset()
     return mode, np.zeros(6)

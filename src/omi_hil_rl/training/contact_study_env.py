@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import numpy as np
 
-from omi_shapeforge.sim.contact_env import ContactInsertionEnv
+from omi_hil_rl.sim.insertion import ContactInsertionEnv
 from .shapeforge_config import ShapeForgeConfig
 
 

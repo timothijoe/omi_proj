@@ -45,7 +45,7 @@ def collect(run, config, transport, *, episodes=100000, resume=False):
         return _collect(run, config, transport, episodes=episodes, results=results, resume=resume)
 
 
-def collect_periodic(run, config, transport, *, episodes=100000, resume=False):
+def collect_periodic(run, config, transport, *, episodes=100000, resume=False, record_stereo=False):
     """Human commands follow 10Hz latest observations; timing is diagnostic only."""
     from .periodic_control import run_periodic
     run = Path(run)
@@ -67,6 +67,7 @@ def collect_periodic(run, config, transport, *, episodes=100000, resume=False):
                 receiver=getattr(transport, 'receiver_info', None),
                 operator_input=getattr(transport, 'operator_input_info', None)))
         transport.collect_human = True
+        recording_draining = False
 
         class HumanPeriodicActor:
             def __init__(self):
@@ -79,13 +80,55 @@ def collect_periodic(run, config, transport, *, episodes=100000, resume=False):
                 pass
 
             def state(self, phase, **details):
+                nonlocal recording_draining
+                recording_draining = phase in ('SAVING', 'EPISODE_RECORDED')
                 print('HUMAN_PERIODIC: ' + json.dumps(dict(phase=phase, **details),
                     ensure_ascii=False), flush=True)
 
             def finished(self, result):
                 print('HUMAN_PERIODIC_READY: ' + json.dumps(result, ensure_ascii=False), flush=True)
 
-        run_periodic(HumanPeriodicActor(), episodes, training=True)
+            def periodic_monitor_start(self, episode, started):
+                if recording is not None:
+                    recording.begin_episode(episode)
+
+            def periodic_monitor_end(self, episode):
+                if recording is not None:
+                    recording.end_episode(episode)
+
+        recording = None
+        previous_health_check = getattr(transport, 'health_check', None)
+        previous_stereo_history = getattr(transport, 'stereo_header_history', None)
+        try:
+            if record_stereo:
+                from .stereo_recording import HeaderHistory, StereoRecording
+                transport.stereo_header_history = HeaderHistory()
+                recording = StereoRecording(transport.node, run, episode_only=True,
+                                            required_ir_size=(1280, 720),compression='zstd')
+                session = json.loads((run/'session.json').read_text())
+                session.setdefault('stereo_recordings', []).append(
+                    str(recording.directory.relative_to(run)))
+                atomic_json(run/'session.json', session)
+                def check_recording():
+                    if previous_health_check is not None:
+                        previous_health_check()
+                    # A recorder fault stops ACTIVE/WAIT_START, but must not
+                    # interrupt the existing stopped-command drain/audit save.
+                    if not recording_draining and not getattr(transport, 'tag_follow_inhibit', False):
+                        recording.check()
+                    else:
+                        recording.drain_tick()
+                transport.health_check = check_recording
+            run_periodic(HumanPeriodicActor(), episodes, training=True)
+        finally:
+            transport.health_check = previous_health_check
+            transport.stereo_header_history = previous_stereo_history
+            if recording is not None:
+                try:
+                    transport.stop()
+                finally:
+                    print('STEREO_RECORDING_SAVING: 正在关闭原始录包并关联动作/十帧历史。', flush=True)
+                    recording.close()
 
 
 def _collect(run, config, transport, *, episodes, results, resume,
@@ -213,6 +256,8 @@ def main():
     parser.add_argument('--control-mode', choices=('receipt', 'periodic'), default=None,
                         help='default: periodic latest-observation control, timing diagnostics only; resume preserves the session mode')
     parser.add_argument('--resume', action='store_true', help='append new episodes to an existing matching session')
+    parser.add_argument('--record-stereo', action='store_true',
+                        help='save full-resolution stereo/raw data during episodes; idle uses bounded RAM prehistory; requires live infra1/infra2')
     args = parser.parse_args()
     try:
         input_options = options_from_args(args)
@@ -222,6 +267,8 @@ def main():
         session_path = args.output/'session.json'
         previous_mode = json.loads(session_path.read_text()).get('mode') if args.resume and session_path.exists() else None
         args.control_mode = 'receipt' if previous_mode == 'human_rl_episodes' else 'periodic'
+    if args.record_stereo and (not args.execute or args.control_mode != 'periodic'):
+        parser.error('--record-stereo requires --execute and --control-mode periodic')
     if args.no_gripper:
         args.gripper_server = None
     calibration = calibration_from_args(args, parser)
@@ -309,7 +356,8 @@ def main():
     try:
         if args.control_mode == 'periodic':
             try:
-                collect_periodic(args.output, config, transport, episodes=args.episodes, resume=args.resume)
+                collect_periodic(args.output, config, transport, episodes=args.episodes, resume=args.resume,
+                                 record_stereo=args.record_stereo)
             finally:
                 transport.close()
         else:

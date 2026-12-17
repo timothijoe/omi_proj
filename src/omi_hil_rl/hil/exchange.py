@@ -220,6 +220,8 @@ def import_ready(run, replay):
 
 def publish(run, agent):
     run = Path(run)
+    if (run/'checkpoint_archive.json').exists():
+        raise ValueError('checkpoint archives are immutable; create an explicit training fork')
     atomic_torch(run / "learner.pt", agent.checkpoint())
-    atomic_torch(run / "actor.pt", dict(version=VERSION, recipe=agent.recipe,
+    atomic_torch(run / "actor.pt", dict(version=getattr(agent, 'model_version', VERSION), recipe=agent.recipe,
         contract=agent.contract, updates=agent.updates, actor=agent.actor.state_dict()))

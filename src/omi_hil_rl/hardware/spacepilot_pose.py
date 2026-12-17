@@ -95,7 +95,10 @@ class Event(C.Union):
 
 
 class SpaceNav:
-    def __init__(self, on_button=None, on_reset=None):
+    def __init__(self, on_button=None, on_reset=None, hold_motion=False):
+        # hold_motion: keep the latest deflection until a new motion event (incl. a real zero);
+        # spacenavd does not repeat events for a held puck, so the 150 ms clear inserts zeros mid-push.
+        self.hold_motion = hold_motion
         self.lib = None
         self.connected = False
         self.name = ''
@@ -129,9 +132,11 @@ class SpaceNav:
             self.next_retry = now + 2
             try:
                 if self.lib is None:
-                    self.lib = C.CDLL('libspnav.so.0')
-                    self.lib.spnav_poll_event.argtypes = [C.POINTER(Event)]
-                    self.lib.spnav_dev_name.argtypes = [C.c_char_p, C.c_int]
+                    if __package__:
+                        from .spacenav_native import QueuedNativeLibrary
+                    else:  # retain direct-file viewer invocation
+                        from spacenav_native import QueuedNativeLibrary
+                    self.lib = QueuedNativeLibrary(C.CDLL('libspnav.so.0'),Event)
                 if self.lib.spnav_open() < 0:
                     self.message = '驱动未启动 · 每 2 秒自动重连'
                     return
@@ -155,6 +160,14 @@ class SpaceNav:
                 pass
             finally:
                 probe.close()
+        # Query before dispatch: any events received during the reply wait are
+        # queued by our transport and delivered in this same poll, in order.
+        if now >= self.next_check:
+            self.next_check = now + (.1 if self.hold_motion else 1)
+            buf = C.create_string_buffer(256)
+            count = self.lib.spnav_dev_name(buf, len(buf))
+            self.name = buf.value.decode(errors='replace').strip() if count > 0 else ''
+            self.message = self.name or getattr(self.lib,'last_error','') or '驱动已连接 · 等待 USB 设备'
         event = Event()
         for _ in range(512):
             if self.lib.spnav_poll_event(C.byref(event)) <= 0:
@@ -181,14 +194,12 @@ class SpaceNav:
                 if self.on_reset is not None:
                     self.on_reset()
                 self.next_check = 0
-        if now >= self.next_check:
-            self.next_check = now + 1
-            buf = C.create_string_buffer(256)
-            count = self.lib.spnav_dev_name(buf, len(buf))
-            self.name = buf.value.decode(errors='replace').strip() if count > 0 else ''
-            self.message = self.name or '驱动已连接 · 等待 USB 设备'
+        if self.lib.spnav_fd()<0:
+            self.message=getattr(self.lib,'last_error','') or '驱动连接已断开'
+            self.close()
+            return
         # Lost release packets / unplug must not leave the object moving.
-        if now-self.last_motion > 0.15 or not self.name:
+        if (not self.hold_motion and now-self.last_motion > 0.15) or not self.name:
             self.raw = [0]*6
             self.device_raw = [0]*6
 

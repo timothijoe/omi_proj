@@ -9,6 +9,8 @@ from .sdk_action import output_action
 
 BTN_X = 308  # Standard positional mapping: left face button, BTN_WEST.
 HOME_SERVICE = '/delta_ctrl_node/home_poses'
+ALTERNATE_HOME_SERVICE = '/delta_ctrl_node/alternate_home_poses'
+ALTERNATE_HOME_BUTTON = 65539
 
 
 def add_home_arguments(parser):
@@ -64,34 +66,51 @@ class HomeSteps:
 class GamepadHome:
     """Asynchronous read-only FK request with configurable RB requirement."""
     def __init__(self, node=None, clock=time.monotonic, button_code=BTN_X,
-                 require_rb=True):
+                 require_rb=True, alternate_button_code=None):
         self.clock = clock
         self.button_code = button_code
         self.require_rb = require_rb
         self.client = None
+        self.alternate_button_code = alternate_button_code
+        self.alternate_client = None
+        if alternate_button_code == button_code:
+            raise ValueError('Home buttons must be distinct')
         if node is not None:
             from std_srvs.srv import Trigger
             self.request_type = Trigger.Request
             self.client = node.create_client(Trigger, HOME_SERVICE)
+            if alternate_button_code is not None:
+                self.alternate_client = node.create_client(Trigger, ALTERNATE_HOME_SERVICE)
         self.future = self.plan = None
-        self.previous_x = True  # require release after startup/reconnect
+        self.previous = {}  # unseen keys require release after startup/reconnect
         self.next_step = 0.
         self.status = ''
 
+    @property
+    def previous_x(self):
+        """Primary button latch used by existing episode reset callers."""
+        return self.previous.get(self.button_code, True)
+
+    @previous_x.setter
+    def previous_x(self, pressed):
+        self.previous[self.button_code] = bool(pressed)
+
     def tick(self, connected, buttons, transitions=()):
-        x, rb = bool(buttons.get(self.button_code, False)), bool(buttons.get(311, False))
-        rising = False
-        if connected:
-            for code, pressed, initial in transitions:
-                if code == self.button_code:
-                    if pressed and not initial and not self.previous_x:
-                        rising = True
-                    self.previous_x = bool(pressed)
-            if x and not self.previous_x:
-                rising = True
-            self.previous_x = x
-        else:
-            self.previous_x = True
+        rb = bool(buttons.get(311, False))
+        codes = [self.button_code]
+        if self.alternate_button_code is not None:
+            codes.append(self.alternate_button_code)
+        rising = set()
+        for code, pressed, initial in transitions:
+            if code in codes:
+                if pressed and not initial and not self.previous.get(code, True):
+                    rising.add(code)
+                self.previous[code] = bool(pressed)
+        for code in codes:
+            down = bool(buttons.get(code))
+            if down and not self.previous.get(code, True):
+                rising.add(code)
+            self.previous[code] = down if connected else True
         if not connected or (self.require_rb and not rb):
             if self.future is not None or self.plan is not None:
                 self.status = ('返回已取消：RB 松开或手柄断开' if self.require_rb
@@ -101,12 +120,15 @@ class GamepadHome:
             self.future = self.plan = None
             return None
         now = self.clock()
-        if rising and self.future is None and self.plan is None:
-            if self.client is None or not self.client.service_is_ready():
-                self.status = ('返回失败：FK 服务 '+HOME_SERVICE+
+        if len(rising) == 1 and sum(bool(buttons.get(c)) for c in codes) <= 1 and self.future is None and self.plan is None:
+            alternate = self.alternate_button_code in rising
+            client = self.alternate_client if alternate else self.client
+            service = ALTERNATE_HOME_SERVICE if alternate else HOME_SERVICE
+            if client is None or not client.service_is_ready():
+                self.status = ('返回失败：FK 服务 '+service+
                                ' 不可用；请构建并重启接收端，核对 ROS_DOMAIN_ID')
                 return ('home_unavailable', np.zeros(6), [0.]*6)
-            self.future = self.client.call_async(self.request_type())
+            self.future = client.call_async(self.request_type())
             self.requested_at = now
             self.status = '正在读取当前关节并计算返回位姿'
         if self.future is not None:

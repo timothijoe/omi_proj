@@ -21,7 +21,7 @@ from omi_hil_rl.hil.observation_storage import FrameWriter
 from omi_hil_rl.hil.networks import Actor,SAC,VERSION,load_actor
 from omi_hil_rl.hil.shutdown import graceful_stop
 from omi_hil_rl.hil.exploration import GaussianExploration
-from omi_shapeforge.sim.contact_teacher import ContactInsertionTeacher
+from omi_hil_rl.sim.insertion import ContactInsertionTeacher
 from .contact_study_env import StudyConfig,StudyEnv
 from .shapeforge_config import ShapeForgeConfig,sha256,visual_recipe
 from .shapeforge_train import action_from_actor

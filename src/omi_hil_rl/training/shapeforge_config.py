@@ -76,9 +76,9 @@ class ShapeForgeConfig:
 
 def make_sim_environment(config):
     if config.task == "sim-contact-insertion-v1":
-        from omi_shapeforge.sim.contact_env import ContactInsertionEnv
+        from omi_hil_rl.sim.insertion import ContactInsertionEnv
         return ContactInsertionEnv(config.scene_dir,max_steps=config.max_steps)
-    from omi_shapeforge.sim.vision_env import DualCameraPreinsertEnv
+    from omi_hil_rl.sim.insertion import DualCameraPreinsertEnv
     return DualCameraPreinsertEnv(config.scene_dir,max_steps=config.max_steps)
 
 

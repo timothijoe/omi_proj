@@ -49,13 +49,13 @@ def save_preview(output, frames):
 
 
 def collect(args):
-    from omi_shapeforge.sim.rule_teacher import PreinsertRuleTeacher, RuleConfig
-    from omi_shapeforge.sim.vision_env import DualCameraPreinsertEnv
+    from omi_hil_rl.sim.rule_teacher import PreinsertRuleTeacher, RuleConfig
+    from omi_hil_rl.sim.insertion import DualCameraPreinsertEnv
     if min(args.training, args.validation, args.test) < 1 or not 0 <= args.joint_jitter <= .15:
         raise ValueError("positive episode splits and jitter within [0,.15] required")
     config = ShapeForgeConfig.from_scene(args.scene_dir, args.max_steps)
     if config.task=='sim-contact-insertion-v1':
-        from omi_shapeforge.sim.contact_teacher import ContactInsertionTeacher as PreinsertRuleTeacher, ContactRuleConfig as RuleConfig
+        from omi_hil_rl.sim.insertion.contact_teacher import ContactInsertionTeacher as PreinsertRuleTeacher, ContactRuleConfig as RuleConfig
     contract = config.replay_contract()
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "frames").mkdir()

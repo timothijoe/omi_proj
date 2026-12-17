@@ -62,7 +62,7 @@ def rollout(env, manifest, scenario, *, max_steps, directory, contract=None, act
         spool=EpisodeSpool(directory.parent.parent,episode,contract,origin='scripted_demo',policy_version=-1,
                            frame_writer=FrameWriter(directory.parent.parent/'frames'/episode))
         if async_recording:
-            from omi_shapeforge.sim.async_episode_spool import AsyncEpisodeSpool
+            from omi_hil_rl.sim.async_episode_spool import AsyncEpisodeSpool
             spool=AsyncEpisodeSpool(spool)
     try:
         for step in range(max_steps):

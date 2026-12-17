@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib,json,socket
 import numpy as np
-from omi_shapeforge.sim.isaac_ipc import send,receive
+from omi_hil_rl.sim.isaac_ipc import send,receive
 from omi_hil_rl.hil.config import HILConfig
 
 

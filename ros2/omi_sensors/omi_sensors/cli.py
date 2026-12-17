@@ -147,6 +147,7 @@ def main(argv=None):
         if name == 'live':
             command_parser.add_argument('--tactile-mode', choices=MODES, default='full')
             command_parser.add_argument('--publish-raw', action='store_true')
+            command_parser.add_argument('--publish-full', action='store_true', help='also publish full SDK fields while retaining grid topics')
     fake = sub.add_parser("fake")
     fake.add_argument("--duration", type=positive)
     fake.add_argument('--tactile-mode', choices=MODES, default='full')
@@ -158,6 +159,7 @@ def main(argv=None):
     tactile.add_argument("side", choices=("a", "b"))
     tactile.add_argument('--tactile-mode', choices=MODES, default='full')
     tactile.add_argument('--publish-raw', action='store_true')
+    tactile.add_argument('--publish-full', action='store_true')
     record = sub.add_parser("record", help="record already-running sensors; output must not exist")
     record.add_argument("output", type=Path)
     record.add_argument("--duration", type=positive)
@@ -166,6 +168,8 @@ def main(argv=None):
     replay.add_argument("--rate", type=positive, default=1.0)
     replay.add_argument("--loop", action="store_true")
     args = parser.parse_args(argv)
+    if getattr(args, 'publish_full', False) and getattr(args, 'tactile_mode', None) != 'grid24x16':
+        parser.error('--publish-full requires --tactile-mode grid24x16')
     try:
         config = load_config(args.config)
         commands = []
@@ -175,6 +179,8 @@ def main(argv=None):
             mode_args = [] if getattr(args, 'tactile_mode', 'full') == 'full' else ['--tactile-mode', args.tactile_mode]
             if getattr(args, 'publish_raw', False):
                 mode_args += ['--publish-raw']
+            if getattr(args, 'publish_full', False):
+                mode_args += ['--publish-full']
             commands += [[sys.executable, "-m", "omi_sensors.cli", "--config", str(args.config.resolve()), "tactile", side, *mode_args]
                          for side in ("a", "b")]
         if args.command == "plan":
@@ -208,7 +214,8 @@ def main(argv=None):
             os.environ.update(environment(config))
             from .node import run
             run(config, side=getattr(args, "side", None), fake=args.command == "fake", duration=getattr(args, "duration", None),
-                tactile_mode=args.tactile_mode, publish_raw=args.publish_raw)
+                tactile_mode=args.tactile_mode, publish_raw=args.publish_raw,
+                publish_full=getattr(args, 'publish_full', False))
             return 0
         if args.command == "live":
             if not commands:

@@ -91,7 +91,6 @@ def warm_start(agent, dataset_dir, output, *, steps=200, batch_size=16, seed=7, 
 
 def evaluate_test_resets(agent, dataset_dir, config, output):
     """Independent closed-loop policy test, no teacher interventions or replay."""
-    from omi_shapeforge.sim.vision_env import DualCameraPreinsertEnv
     dataset = json.loads((Path(dataset_dir) / "dataset.json").read_text())
     cases = [e for e in dataset["attempts"] if e["split"] == "test"]
     env = make_sim_environment(config)

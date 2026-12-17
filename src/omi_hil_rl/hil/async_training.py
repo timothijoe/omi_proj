@@ -118,7 +118,7 @@ def checkpoint_probe(run, config, transport):
     data or sensor validation; real action admission retains its normal gates.
     """
     dataset = json.loads((Path(run)/'dataset.json').read_text())
-    if dataset.get('training_data_policy') == 'new_session_only':
+    if dataset.get('training_data_policy') in ('new_session_only','recovered_session_only'):
         latest = getattr(transport, 'latest', None)
         if latest is not None:
             return latest[0], 'live_observation'
@@ -225,6 +225,10 @@ class AsyncActor(Alternating):
                                        for k, v in probe.items()}, True)[0]
             if not torch.isfinite(output).all() or (output.abs() > 1).any():
                 raise ValueError('nonfinite/out-of-bounds policy probe')
+            if getattr(self, 'archive_loaded_checkpoints', True):
+                from .checkpoint_archive import archive_loaded_policy
+                archive_loaded_policy(self.run, actor, version, recipe, self.config.replay_contract(),
+                                      complete_episodes=self.completed)
             return actor, version, recipe, probe_kind
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(work)
@@ -363,6 +367,10 @@ def main():
     p.add_argument('--initialize-from', type=Path, help='copy a stopped offline v2 seed; no robot connection')
     p.add_argument('--probe-only', action='store_true', help='recorded-observation concurrent inference/training; NO robot output')
     p.add_argument('--probe-updates', type=int, default=20)
+    p.add_argument('--inference-only', action='store_true',
+                   help='snapshot latest actor into a separate fixed evaluation; no learner, exploration or replay writes')
+    p.add_argument('--evaluation-output', type=Path,
+                   help='new audit directory for --inference-only (default: local/policy_evaluations/<timestamp>)')
     p.add_argument('--reload-every-episodes', type=int, default=10)
     p.add_argument('--publish-every', type=int, default=50, help='learner critic updates per weight publication')
     p.add_argument('--min-online', type=int, default=100)
@@ -406,6 +414,19 @@ def main():
                    help='periodic RL: choose latest RB/joystick after inference (default); immediate retains interrupting takeover')
     from .run_settings import parse_settings
     args = parse_settings(p, 'online')
+    from .checkpoint_archive import MARKER
+    if (args.run/MARKER).exists() and not args.inference_only:
+        p.error('checkpoint archives are immutable; use --inference-only or create an explicit training fork')
+    if args.evaluation_output is not None and not args.inference_only:
+        p.error('--evaluation-output requires --inference-only')
+    if args.inference_only:
+        if args.initialize_from or args.probe_only or not (args.execute and args.enable_policy):
+            p.error('--inference-only requires --execute --enable-policy and cannot initialize or train a probe')
+        # JSON online profiles normally enable exploration. Evaluation is always
+        # deterministic, including when the profile or CLI requested noise.
+        args.exploration_noise_std = 0.
+        if hasattr(args, '_settings_effective'):
+            args._settings_effective['exploration_noise_std'] = 0.
     try:
         options_from_args(args)
     except ValueError as exc:
@@ -434,8 +455,13 @@ def main():
         p.error('probe cannot enable robot execution')
     if not args.execute and not args.probe_only:
         p.error('use --execute for live collection; --initialize-from only prepares disk data')
-    session = json.loads((args.run/'async_session.json').read_text())
-    if not args.probe_only:
+    session_path = args.run/'async_session.json'
+    if args.inference_only and not session_path.exists():
+        from .policy_evaluation import bc_source_session
+        session = bc_source_session(args.run)
+    else:
+        session = json.loads(session_path.read_text())
+    if not args.probe_only and not args.inference_only:
         args.episodes = remaining_episode_budget(args.run, session, args.episodes)
         if args.episodes == 0:
             print('EPISODE_LIMIT_REACHED: 已达到本任务累计回合上限；未启动控制或Learner。', flush=True)
@@ -450,7 +476,8 @@ def main():
     if args.tag_follow_enabled and {304, 305, 310} & {
             config.start_button, config.success_button, config.stop_button, args.home_button_code}:
         p.error('LB/A/B are reserved for tag following; choose different episode/home buttons')
-    if (session.get('mode') != 'async_hil_v1' or session['contract'] != config.replay_contract() or
+    accepted_modes = {'async_hil_v1', 'fixed_bc_source_v1'} if args.inference_only else {'async_hil_v1'}
+    if (session.get('mode') not in accepted_modes or session['contract'] != config.replay_contract() or
             config.transport != 'ros' or config.review != 'auto'):
         p.error('matching ROS auto-review async session required')
     if (args.execute and args.enable_policy and args.arbitration_mode == 'after-inference' and
@@ -471,6 +498,9 @@ def main():
         args.log_buttons = True
     if (args.run/'alternating_state.json').exists():
         p.error('cannot mix asynchronous and alternating schedulers in one directory')
+    if args.inference_only:
+        from .policy_evaluation import run_evaluation
+        return run_evaluation(args, config, session)
     checkpoint = torch.load(args.run/'actor.pt', map_location='cpu', weights_only=True)
     if checkpoint['version'] != VERSION or checkpoint['contract'] != config.replay_contract():
         p.error('matching v2 checkpoint required')

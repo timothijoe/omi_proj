@@ -167,7 +167,8 @@ class SyntheticHuman(FakeTransport):
 
 class RawBag:
     """Separate rosbag process captures messages before model selection/rejection."""
-    def __init__(self, directory, topics, *, all_topics=False):
+    def __init__(self, directory, topics, *, all_topics=False, qos_overrides=None, max_cache_size=None,
+                 snapshot_mode=False, node_name=None, compression=None):
         directory = Path(directory)
         self.directory = directory
         self.topics, self.all_topics = list(topics), all_topics
@@ -175,6 +176,20 @@ class RawBag:
         self.log = (directory / "rosbag.log").open("w")
         command = ["ros2", "bag", "record", "--storage", "sqlite3", "--output", str(self.path),
                    "--disable-keyboard-controls"]
+        if qos_overrides is not None:
+            command += ['--qos-profile-overrides-path', str(qos_overrides)]
+        if max_cache_size is not None:
+            command += ['--max-cache-size', str(max_cache_size)]
+        if snapshot_mode:
+            command += ['--snapshot-mode']
+        if node_name is not None:
+            command += ['--node-name', node_name]
+        if compression is not None:
+            if compression != 'zstd':
+                self.log.close()
+                raise ValueError('only lossless zstd message compression is supported')
+            command += ['--compression-mode','message','--compression-format','zstd',
+                        '--compression-threads','4','--compression-queue-size','100']
         command += ["--all-topics"] if all_topics else ["--topics", *sorted(set(topics))]
         self.command = command
         try:

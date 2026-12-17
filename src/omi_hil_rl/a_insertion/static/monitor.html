@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A 点插入 · RL 训练监测</title><link rel="stylesheet" href="/monitor.css"><script src="/monitor.js" defer></script>
+<style>.summary-panels{grid-template-columns:1.6fr 1fr}.outcome-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.outcome.selected{outline:2px solid #81d5af}.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:20px}.chart-row canvas{width:100%;height:170px}.tag{white-space:normal}.subtitle{color:#9badb6;margin-top:8px}.state-copy{line-height:1.8}.table-wrap td small{display:block}.notice a{color:inherit}.control-links{display:flex;gap:14px;align-items:center}.control-links a{color:#8ad5b4}.versions>div{padding:14px;background:#15252b;border-radius:8px}.versions label{display:block;color:#9badb6}.versions strong{display:block;font-size:30px;margin-top:8px}@media(max-width:850px){.summary-panels,.chart-row{grid-template-columns:1fr}}</style>
+</head><body>
+<header><div class="brand">OMI<span>A INSERTION / RL MONITOR</span></div><div class="header-right"><span id="connection" class="pill unknown">读取中</span><button id="pause">暂停刷新</button></div></header>
+<main><div class="intro"><div><div class="eyebrow">人工接管 · 在线学习</div><h1>RL 训练监测</h1><p id="session-label">本轮在线回合</p></div><div class="run-meta"><span class="readonly">只读监控</span><div id="refresh-time"></div><div id="run-path" class="path"></div></div></div>
+<div id="notice" class="notice" role="status">读取记录…</div>
+<div class="control-links"><a href="http://127.0.0.1:8771/" target="_blank" rel="noopener">打开机器人观测与操作页 ↗</a><span class="footnote">此页没有开始、停止或运动按钮。</span></div>
+<nav><button class="tab selected" data-panel="overview">训练总览</button><button class="tab" data-panel="episodes">回合记录 <span id="episode-count"></span></button></nav>
+<section id="overview" class="panel">
+<div class="columns summary-panels"><article><div class="card-head"><h2>本轮结果</h2><span id="outcome-rate" class="tag">—</span></div><div id="outcome-cards" class="outcome-grid"></div><div id="outcome-bar" class="outcome-bar"></div><p class="footnote">成功包含人工接管后的成功，不代表无人自主成功率。未成功包含主动放弃、超时、系统中断及未知原因。计数读取全部已保存回合，不限于最近十条；点击数字筛选。</p></article>
+<article><div class="card-head"><h2>控制与学习状态</h2><span id="control-badge" class="pill unknown">—</span></div><div id="control-state" class="state-copy"></div><div id="current-episode" class="subtitle"></div><p id="scope-note" class="footnote"></p></article></div>
+<div id="pipeline" class="pipeline"></div>
+<div class="columns"><article><div class="card-head"><h2>策略更新</h2><span class="tag">回合间加载</span></div><div id="weights" class="versions"></div><div id="weight-details"></div><p class="footnote">每个完整回合保存后触发训练；学习器发布快照，控制端只在回合外且未人工操作时切换权重。正在进行的回合保持同一版。版本号采用 Critic 累计步数，Actor 实际优化次数在右侧单列；价值网络预热期间保持 BC 策略不变。</p></article>
+<article><div class="card-head"><h2>学习器</h2><span id="learner-badge" class="pill unknown">—</span></div><div id="learner-details"></div><div id="loss-values" class="metrics"></div></article></div>
+<article><div class="card-head"><h2>趋势</h2><span class="tag">移到点上查看数值</span></div><div class="chart-row"><div><h3>已保存回合的奖励</h3><canvas id="reward-chart" width="700" height="170"></canvas><p id="reward-caption" class="footnote"></p></div><div><h3>Critic loss</h3><canvas id="loss-chart" width="700" height="170"></canvas><p id="loss-caption" class="footnote"></p></div></div></article>
+</section>
+<section id="episodes" class="panel" hidden><article><div class="card-head"><h2>完整回合记录</h2><label>筛选 <select id="episode-filter"><option value="all">全部</option><option value="success">成功</option><option value="not_success">未成功</option><option value="manual_failure">主动放弃</option><option value="timeout">超时</option><option value="fault">系统中断</option><option value="human">含人工接管</option></select></label></div><div class="table-wrap"><table><thead><tr><th>回合 / 开始时间</th><th>结果</th><th>有效动作</th><th>时长</th><th>人工接管</th><th>回报</th><th>回合策略版本</th><th>数据保存</th></tr></thead><tbody id="episode-table"></tbody></table></div></article></section>
+<details class="diagnostics"><summary>读取来源与诊断</summary><pre id="diagnostics"></pre></details>
+<footer>OMI · A 点插入监测 <span>只读文件；刷新监测不会连接 SDK、开始训练或控制机器人。</span></footer></main></body></html>

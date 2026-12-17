@@ -1,0 +1,20 @@
+{
+  "schema": "omi-policy-plugin-v1",
+  "id": "flow_matching_rl",
+  "display_name": "Flow Matching + RL",
+  "algorithm_module": "omi_hil_rl.policies.flow_matching",
+  "legacy_algorithm_modules": [
+    "omi_hil_rl.training.flow_matching",
+    "omi_hil_rl.training.flow_grpo"
+  ],
+  "validation_scope": "simulation_only",
+  "real_robot_validated": false,
+  "observation_contract": "Default local insertion adapter provides a 15D fixture-relative state; optional angular control extends it to 21D. This is simulation state, not camera or real-robot observation.",
+  "action_contract": "Default local insertion adapter consumes one normalized 3-axis slide command per decision. Optional angular control consumes six normalized commands, and the experimental waypoint wrapper consumes five 6-axis targets. The checkpoint records its scene and tensor dimensions.",
+  "simulation_environment": "omi_hil_rl.sim.flow_insertion",
+  "training_entrypoints": [
+    "scripts/sim/run_flow_insertion.py",
+    "scripts/sim/run_flow_grpo.py"
+  ],
+  "validation_provenance": "ShapeForge simulation insertion experiments; source records are pending migration into this project"
+}

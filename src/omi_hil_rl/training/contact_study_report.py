@@ -15,7 +15,7 @@ from omi_hil_rl.training.shapeforge_config import sha256
 from omi_hil_rl.training.shapeforge_train import action_from_actor
 from omi_hil_rl.training.contact_intervention_study import settings,evaluate_once
 from omi_hil_rl.training.contact_study_env import StudyEnv
-from omi_shapeforge.sim.contact_robot_validate import panel
+from omi_hil_rl.sim.insertion.contact_validate import panel
 
 
 def video(actor,cfg,seed,output,label):

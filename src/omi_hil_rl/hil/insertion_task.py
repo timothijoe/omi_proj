@@ -34,11 +34,17 @@ class InsertionAssessmentConfig:
     seat_motion_mm: float = .03
     seat_samples: int = 3
     force_signal_kind: str = 'simulation_contact_impulse_norm_sum_mean'
+    recoverable_entry: bool = False
+    retry_release_depth_mm: float = -1.
 
     def __post_init__(self):
         for name in ('entry_good_samples','entry_force_samples','interior_force_samples','stall_samples','seat_samples'):
             if type(getattr(self,name)) is not int:raise ValueError('sample counts must be integers')
-        numeric=[v for k,v in asdict(self).items() if k not in ('version','force_signal_kind')]
+        if type(self.recoverable_entry) is not bool:
+            raise ValueError('recoverable_entry must be boolean')
+        if not math.isfinite(self.retry_release_depth_mm) or self.retry_release_depth_mm >= 0:
+            raise ValueError('retry release requires withdrawal outside the mouth')
+        numeric=[v for k,v in asdict(self).items() if k not in ('version','force_signal_kind','recoverable_entry','retry_release_depth_mm')]
         if not all(type(v) in (int,float) and math.isfinite(v) and v>0 for v in numeric):
             raise ValueError('finite positive assessment parameters required')
         if not self.entry_start_mm < self.entry_complete_mm < self.entry_deadline_mm:
@@ -63,6 +69,9 @@ class InsertionAssessment:
         self.stable=0
         self.depths=deque(maxlen=self.config.stall_samples)
         self.failure_result=None
+        self.retry_pending=False
+        self.entry_misses=0
+        self.retry_exits=0
 
     def update(self, measurement, *, withdrawing=False):
         c=self.config
@@ -77,11 +86,16 @@ class InsertionAssessment:
             return dict(self.failure_result)
         depth,lateral,angle,force,point,overlap=(float(measurement[k]) for k in fields)
         previous=self.depths[-1] if self.depths else None
+        if self.retry_pending and depth < c.retry_release_depth_mm:
+            self.retry_pending=False
+            self.retry_exits+=1
+            self.inside=False
+            self.entry_good=0
         if depth < c.entry_start_mm:
             self.inside=False
             self.entry_good=0
         aligned=lateral<c.entry_lateral_mm and angle<c.entry_angle_rad
-        if not self.inside and not withdrawing:
+        if not self.inside and not withdrawing and not self.retry_pending:
             if depth<c.entry_start_mm or not aligned:
                 self.entry_good=0
             elif depth<=c.entry_complete_mm:
@@ -103,12 +117,17 @@ class InsertionAssessment:
         if overlap>c.geometric_overlap_limit_mm:reason='geometric_overlap'
         elif point>point_limit:reason='large_contact_point_penetration'
         elif force>c.catastrophic_mean_force_N:reason='large_mean_contact_load'
-        elif self.force_high >= (c.interior_force_samples if self.inside else c.entry_force_samples):reason='persistent_contact_load'
-        elif not withdrawing and not self.inside and depth>c.entry_deadline_mm:reason='entrance_not_qualified'
+        elif not c.recoverable_entry and self.force_high >= (c.interior_force_samples if self.inside else c.entry_force_samples):reason='persistent_contact_load'
+        elif not c.recoverable_entry and not withdrawing and not self.inside and depth>c.entry_deadline_mm:reason='entrance_not_qualified'
         elif self.inside and (lateral>.8 or angle>.05):reason='lost_guidance_pose'
+        if (c.recoverable_entry and not reason and not withdrawing and not self.inside
+                and (depth>=c.entry_complete_mm or (stalled and contact and depth>c.retry_release_depth_mm))
+                and not self.retry_pending):
+            self.retry_pending=True
+            self.entry_misses+=1
         recover=(not withdrawing and not reason and
-                 ((stalled and contact and depth<self.seated_depth_mm-.1) or force>mean_limit))
-        settled=(self.inside and not withdrawing and
+                 (self.retry_pending or (stalled and contact and depth<self.seated_depth_mm-.1) or force>mean_limit))
+        settled=(self.inside and not withdrawing and not self.retry_pending and
                  abs(depth-self.seated_depth_mm)<c.seat_depth_tolerance_mm and
                  lateral<c.seat_lateral_mm and angle<c.seat_angle_rad and
                  bool(measurement.get('step_any_shoulder_contact',False)) and
@@ -121,5 +140,7 @@ class InsertionAssessment:
             failed=reason is not None,failure_reason=reason,
             legacy_point_guard_would_stop=point>.05,
             legacy_force_guard_would_stop=float(measurement.get('contact_force_N',0.))>10.)
+        if c.recoverable_entry:
+            result.update(retry_pending=self.retry_pending,entry_misses=self.entry_misses,retry_exits=self.retry_exits)
         if reason:self.failure_result=dict(result)
         return result

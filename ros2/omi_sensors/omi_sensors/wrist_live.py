@@ -6,17 +6,19 @@ import threading
 import time
 
 from .wrist_wire import Reassembler, message_types
-from .wrist_image import TOPICS, LABELS, prepare_image
+from .wrist_image import TOPICS, LABELS, prepare_outputs
 from .frame_queue import FrameQueue
+
+JPEG_TOPIC = '/omi/wrist/color/jpeg'
 
 
 def run(host, pc_host, port=50088, width=1920, height=1080, fps=30, image_mode='full',
-        buffer_mode='record', buffer_frames=60, buffer_mib=64):
+        buffer_mode='record', buffer_frames=60, buffer_mib=64, publish_full=False, publish_jpeg=False):
     import cv2
     import grpc
     import numpy as np
     import rclpy
-    from sensor_msgs.msg import Image
+    from sensor_msgs.msg import CompressedImage, Image
     from std_msgs.msg import Header, String
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from .node import image_message
@@ -82,6 +84,12 @@ def run(host, pc_host, port=50088, width=1920, height=1080, fps=30, image_mode='
         publisher = node.create_publisher(Image, TOPICS[image_mode], qos)
         record_pub = node.create_publisher(Image, TOPICS[image_mode]+'/record',
             QoSProfile(depth=32, reliability=ReliabilityPolicy.RELIABLE)) if buffer_mode == 'record' else None
+        full_pub = node.create_publisher(Image, TOPICS['full'], qos) if publish_full and image_mode != 'full' else None
+        full_record_pub = node.create_publisher(Image, TOPICS['full']+'/record',
+            QoSProfile(depth=2, reliability=ReliabilityPolicy.RELIABLE)) if full_pub is not None else None
+        # Received JPEG bytes as-is (no decode/re-encode), for full-resolution recording.
+        jpeg_pub = node.create_publisher(CompressedImage, JPEG_TOPIC,
+            QoSProfile(depth=32, reliability=ReliabilityPolicy.RELIABLE)) if publish_jpeg else None
         metadata_pub = node.create_publisher(String, '/omi/wrist/metadata', 64)
         status_pub = node.create_publisher(String, '/omi/wrist/status', 2)
         last_good = time.monotonic(); last_status = 0.; published = 0; latest_stats = {}
@@ -96,11 +104,16 @@ def run(host, pc_host, port=50088, width=1920, height=1080, fps=30, image_mode='
                     continue
                 fid, server_time, jpeg, receive_ns, received_at = frame
                 begin = time.monotonic()
+                if jpeg_pub is not None:
+                    raw = CompressedImage(format='jpeg', data=bytes(jpeg))
+                    raw.header.frame_id = 'omi_wrist_camera_optical'
+                    raw.header.stamp.sec, raw.header.stamp.nanosec = divmod(receive_ns, 10**9)
+                    jpeg_pub.publish(raw)
                 try:
                     value = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
                     if value is None:
                         raise ValueError('JPEG decode failed')
-                    value, image_metadata = prepare_image(value, image_mode)
+                    value, image_metadata, original = prepare_outputs(value, image_mode, publish_full)
                     header = Header(); header.frame_id = 'omi_wrist_camera_optical'
                     header.stamp.sec, header.stamp.nanosec = divmod(receive_ns, 10**9)
                     msg = image_message(value, header)
@@ -121,6 +134,9 @@ def run(host, pc_host, port=50088, width=1920, height=1080, fps=30, image_mode='
                         receive_to_publish_ms=(done-received_at)*1000,
                         server_timestamp_unverified=server_time,
                         timestamp_kind='host_complete_jpeg_receive_not_exposure', **image_metadata)
+                    if original is not None:
+                        audit.update(full_image_topic=TOPICS['full'], full_record_topic=TOPICS['full']+'/record',
+                                     full_size_wh=[original.shape[1], original.shape[0]])
                     metadata_pub.publish(String(data=json.dumps(audit)))
                     with lock:
                         state['decoded'] += 1
@@ -129,6 +145,10 @@ def run(host, pc_host, port=50088, width=1920, height=1080, fps=30, image_mode='
                         state['latest'] = msg
                         state['latest_stats'] = audit
                         state['last_good'] = done
+                    if original is not None:
+                        full_msg = image_message(original, header)
+                        full_pub.publish(full_msg)
+                        full_record_pub.publish(full_msg)
                 except Exception as exc:
                     with lock:
                         state['error'] = 'publisher: '+str(exc)
@@ -183,6 +203,8 @@ def main():
     parser.add_argument('--width', type=int, default=1920); parser.add_argument('--height', type=int, default=1080)
     parser.add_argument('--fps', type=int, default=30)
     parser.add_argument('--image-mode', choices=['full', 'roi'], default='full')
+    parser.add_argument('--publish-full', action='store_true', help='also publish original decoded image, retaining the selected ROI output')
+    parser.add_argument('--publish-jpeg', action='store_true', help='also publish the received JPEG bytes unchanged on ' + JPEG_TOPIC)
     parser.add_argument('--buffer-mode', choices=['latest', 'record'], default='record')
     parser.add_argument('--buffer-frames', type=int, default=60)
     parser.add_argument('--buffer-mib', type=int, default=64)

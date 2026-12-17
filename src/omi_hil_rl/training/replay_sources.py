@@ -44,8 +44,10 @@ def periodic_records(directory, contract, validator, summary, *, reader=None):
     receipts = [json.loads(line) for line in (directory/'receipts.jsonl').read_text().splitlines()]
     interruptions = json.loads((directory/'interruptions.json').read_text())
     following = ticks[1:] + [boundary] if ticks else []
-    statuses = [eligibility(t, nxt, receipts, interruptions, timing_policy=timing)
-                for t, nxt in zip(ticks, following)]
+    statuses = [eligibility(t, nxt, receipts, interruptions, timing_policy=timing,
+                    allow_short_success=bool('stereo_geometry' in contract['observations'] and
+                        i+1==len(ticks) and audit['reason']=='success' and audit['success']))
+                for i,(t,nxt) in enumerate(zip(ticks,following))]
     reader = reader if reader is not None else ObservationReader(cache_size=0)
 
     def arrays(i):
@@ -70,13 +72,24 @@ def periodic_records(directory, contract, validator, summary, *, reader=None):
                 cams = values['camera_mask'] if timing == 'strict' else values['camera_mask'][-1:]
                 if not cams[:, 0].all() or (contract['config']['wrist_camera'] == 'required' and not cams[:, 1].all()):
                     raise ValueError('missing camera')
+                if 'stereo_geometry' in contract['observations']:
+                    minimum=contract.get('stereo_minimum_current_roi_valid_fraction',.1)
+                    if float((values['stereo_geometry'][-1,1]>0).mean())<minimum:
+                        raise ValueError('missing current stereo geometry')
             action = _array(ticks[i]['normalized_action'], validator.buffer.action_space, 'action')
             wire = output_action(action.astype(np.float64)*np.asarray(contract['physical_action_scale']),
                                  contract['config']['sdk_convention'])
             if not np.allclose(wire, ticks[i]['wire_action'], rtol=1e-6, atol=1e-8):
                 raise ValueError('wire/action mismatch')
-        except (ValueError, KeyError, TypeError):
-            statuses[i] = 'invalid_observation_or_action'
+        except (ValueError, KeyError, TypeError) as exc:
+            statuses[i] = ('missing_stereo_geometry' if str(exc)=='missing current stereo geometry'
+                           else 'invalid_observation_or_action')
+    if ('stereo_geometry' in contract['observations'] and audit['success'] and
+            (not statuses or statuses[-1] != 'valid')):
+        for status in statuses:
+            if status!='valid':summary['excluded'][status]=summary['excluded'].get(status,0)+1
+        summary['excluded']['successful_episode_missing_terminal']=1
+        return
     for i, status in enumerate(statuses):
         if status != 'valid':
             summary['excluded'][status] = summary['excluded'].get(status, 0)+1

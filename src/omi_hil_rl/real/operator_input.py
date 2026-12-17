@@ -188,10 +188,14 @@ class SpacePilotInput:
     axes 0..5 are X/Y/Z/Rx/Ry/Rz raw values, not Linux stick/D-pad codes.
     Only SpacePilotHILMapping interprets them. Each button edge is retained.
     """
-    def __init__(self, buttons, *, driver_factory=None, clock=time.monotonic):
+    def __init__(self, buttons, *, driver_factory=None, clock=time.monotonic, hold_motion=False):
+        # hold_motion: keep the cached raw event for diagnostics; exposed axes must still be fresh.
+        # A custom driver_factory must build its driver with the same hold_motion.
+        self.hold_motion = hold_motion
         if driver_factory is None:
             from omi_hil_rl.hardware.spacepilot_pose import SpaceNav
-            driver_factory = SpaceNav
+            hold = {'hold_motion': True} if hold_motion else {}
+            driver_factory = lambda **kw: SpaceNav(**kw, **hold)
         self.button_map = tuple(buttons)
         self.raw_to_logical = {v: k for k, v in buttons.items()}
         self.clock = clock
@@ -226,6 +230,12 @@ class SpacePilotInput:
             self.buttons[code] = False
             self.button_events.append((code, False, True))
             return
+        if self.hold_motion and code == 311 and pressed and not self.buttons.get(code, False):
+            # A new manual-enable press must not revive a deflection cached
+            # before that press. SpaceNav dispatches native events in order:
+            # later motion in the same batch can still supply fresh intent.
+            # Keep device_raw/last_motion untouched as original input evidence.
+            self.driver.raw = [0.] * 6
         self.buttons[code] = bool(pressed)
         self.button_events.append((code, bool(pressed), initial))
         if code == 311 and not pressed:
@@ -244,6 +254,11 @@ class SpacePilotInput:
                 self.error = 'SpacePilot polling stalled; input connection reset'
                 return False
             self.driver.poll(now)
+            if self.hold_motion and self.clock() - now > .25:
+                self.driver.close()  # a slow driver call must not hand back a late nonzero sample
+                self._reset()
+                self.error = 'SpacePilot driver call stalled; input connection reset'
+                return False
             if self.reset_during_poll or not self.driver.connected or not self.driver.name:
                 self._reset()
                 self.error = self.driver.message
@@ -251,7 +266,7 @@ class SpacePilotInput:
             # SpaceNav zeroes stale input, also check the monotonic age here so
             # a slow driver call cannot return a stale nonzero movement sample.
             age = self.clock() - self.driver.last_motion
-            raw = self.driver.raw if 0 <= age <= .15 else [0.] * 6
+            raw = self.driver.raw if 0 <= age and age <= .15 else [0.] * 6
             if len(raw) != 6 or not all(math.isfinite(x) for x in raw):
                 raise ValueError('Nonfinite or invalid SpacePilot motion')
             self.axes = {i: float(v) for i, v in enumerate(raw)}

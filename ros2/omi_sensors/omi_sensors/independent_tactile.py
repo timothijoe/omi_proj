@@ -16,7 +16,9 @@ METHODS = dict(wrench='getForce', deformation='getDeformation2D', shear='getShea
 
 
 class IndependentReader:
-    def __init__(self, depth=True, wrench=False, raw=False):
+    def __init__(self, depth=True, wrench=False, raw=False, retain_full=False):
+        self.retain_full = retain_full
+        self.full_fields = {}
         self.kinds = (["wrench"] if wrench else []) + ['deformation', 'shear']
         self.kinds += ['depth'] if depth else []
         self.kinds += ['raw'] if raw else []
@@ -54,6 +56,7 @@ class IndependentReader:
                             (array.ndim == 3 and array.shape[2] in (3, 4))):
                         raise IncompleteFrame('invalid raw image')
                 else:
+                    full = array if self.retain_full else None
                     array = block_mean(array, channels=0 if kind == 'depth' else 2)
             ended = time.time_ns()
             if frame is not None:
@@ -67,6 +70,8 @@ class IndependentReader:
                 elif kind in self.last_ids:
                     counts['source_sequence_gaps'] += max(0, frame-self.last_ids[kind]-1)
                 self.last_ids[kind] = frame
+            if self.retain_full and kind in ('deformation', 'shear', 'depth'):
+                self.full_fields[kind] = full
             changed = None
             if kind == 'wrench':
                 changed = self.previous_force is None or not np.array_equal(array, self.previous_force)
@@ -91,7 +96,7 @@ class IndependentReader:
             return None
 
 
-def run(config, side, publish_raw=False):
+def run(config, side, publish_raw=False, publish_full=False):
     import json
     import rclpy
     from rclpy.qos import QoSProfile, ReliabilityPolicy
@@ -106,12 +111,16 @@ def run(config, side, publish_raw=False):
     digest = sdk_digest(sdk_check(tac))
     rclpy.init(args=[])
     node = rclpy.create_node('omi_tactile_'+side)
-    reader = IndependentReader(tac['enable_depth'], tac['enable_wrench'], publish_raw)
+    reader = IndependentReader(tac['enable_depth'], tac['enable_wrench'], publish_raw or publish_full,
+                               retain_full=publish_full)
     root = '/omi/tactile_grid24x16/'+side
     qos = QoSProfile(depth=32, reliability=ReliabilityPolicy.RELIABLE)
     pubs = {kind: node.create_publisher(WrenchStamped if kind == 'wrench' else Image,
             ('/omi/tactile/'+side if kind == 'raw' else root)+'/'+kind, qos) for kind in reader.kinds}
     metadata = node.create_publisher(String, root+'/metadata', qos)
+    full_pubs = {kind: node.create_publisher(Image, '/omi/tactile/'+side+'/'+kind, qos)
+                 for kind in reader.kinds if publish_full and kind in ('deformation', 'shear', 'depth')}
+    full_metadata = node.create_publisher(String, '/omi/tactile/'+side+'/metadata', qos) if publish_full else None
     status = node.create_publisher(String, root+'/status', qos)
     sensor, retry_at, last_status = None, 0., 0.
     last_good = time.monotonic()
@@ -154,6 +163,12 @@ def run(config, side, publish_raw=False):
                             audit.update(side=side, topic=pubs[kind].topic_name, sdk_sha256=digest,
                                          counters=dict(reader.counts[kind]))
                             metadata.publish(String(data=json.dumps(audit)))
+                            if kind in full_pubs:
+                                full = reader.full_fields[kind]
+                                full_pubs[kind].publish(image_message(full, header))
+                                full_metadata.publish(String(data=json.dumps(dict(audit,
+                                    topic=full_pubs[kind].topic_name, shape=list(full.shape),
+                                    dtype=str(full.dtype), processing='SDK field before block mean'))))
                             last_good = time.monotonic()
                         except Exception as exc:
                             reader.counts[kind]['publish_errors'] += 1

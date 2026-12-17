@@ -1,0 +1,21 @@
+{
+  "schema": "omi-policy-plugin-v1",
+  "id": "stereo_tacformer_residual_rlpd",
+  "display_name": "StereoTacFormer + Residual RLPD",
+  "algorithm_module": "omi_hil_rl.policies.stereo_tacformer",
+  "legacy_algorithm_modules": [
+    "omi_hil_rl.a_insertion.multirate.stereo_tacformer",
+    "omi_hil_rl.a_insertion.multirate.residual_rlpd"
+  ],
+  "source_release": "stereo_tacformer_release.tar.gz",
+  "source_release_sha256": "6a2694d06ae025116f23290aaa7d799e141a1de87c3bdc9517c49cd351002e6f",
+  "validation_scope": "real_robot_validated",
+  "real_robot_validated": true,
+  "observation_contract": "omi-a-multirate-bc-v1, wrist RGB, rectified head stereo, high-rate wrench and dual-finger tactile",
+  "action_contract": "checkpoint-bound six-axis module-reference increments and six-step action chunks",
+  "checkpoint_index": "models/latest_actor.json",
+  "camera_profile": "configs/runtime/profile.json",
+  "timing_profile": "configs/runtime/qualified_timing_profile_75ms.json",
+  "validation_basis": "Real-robot validation confirmed by the project owner",
+  "migration_validation": "Offline verification of this checkout. Hardware execution in this checkout is pending."
+}

@@ -4,6 +4,10 @@ import time
 
 import numpy as np
 
+# Explicit cooperative cancellation; never turn an incomplete perception job
+# into a zero-action candidate or hide an invalid model return value.
+SKIP_RESULT = object()
+
 
 class LatestPolicy:
     def __init__(self, infer, *, consume_results=False):
@@ -74,7 +78,10 @@ class LatestPolicy:
                 self.pending = None
             try:
                 start = time.monotonic_ns()
-                action = np.asarray(self.infer(observation), dtype=np.float32)
+                inferred = self.infer(observation)
+                if inferred is SKIP_RESULT:
+                    continue
+                action = np.asarray(inferred, dtype=np.float32)
                 if action.shape != (6,) or not np.isfinite(action).all() or (np.abs(action) > 1).any():
                     raise ValueError('invalid normalized policy action')
                 elapsed = (time.monotonic_ns()-start)/1e6

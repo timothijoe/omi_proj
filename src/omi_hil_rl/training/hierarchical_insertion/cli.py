@@ -78,7 +78,7 @@ def episode_cases(args, collect=False):
         if not isinstance(p,dict) or set(p)!={'dx_mm','dy_mm','yaw_deg'} or not all(np.isfinite(float(v)) for v in p.values()):
             raise ValueError('finite explicit socket pose required')
         if row.get('initial_pose') is not None:
-            from omi_shapeforge.sim.initial_pose import validate_initial_pose
+            from omi_hil_rl.sim.initial_pose import validate_initial_pose
             validate_initial_pose(row['initial_pose'])
         if collect and row.get('split') not in ('train','val'):raise ValueError('collection split required')
     if len(set(seeds))!=len(seeds):raise ValueError('duplicate episode seed')

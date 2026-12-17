@@ -59,7 +59,6 @@ def camera_evidence(env):
 
 
 def evaluate(config, actor, device, output, seed):
-    from omi_shapeforge.sim.vision_env import DualCameraPreinsertEnv
     env = make_sim_environment(config)
     frames, total, final = [], 0., {}
     try:
@@ -80,7 +79,6 @@ def evaluate(config, actor, device, output, seed):
 
 
 def run(args, should_stop=lambda: False):
-    from omi_shapeforge.sim.vision_env import DualCameraPreinsertEnv
     import mujoco
     import gymnasium
     import stable_baselines3
@@ -173,8 +171,8 @@ def run(args, should_stop=lambda: False):
                           stable_baselines3=stable_baselines3.__version__),
             source_sha256={str(path): sha256(path) for path in [Path(__file__),
                 Path(__file__).with_name("shapeforge_config.py"),
-                Path(__import__("omi_shapeforge.sim.vision_env", fromlist=["__file__"]).__file__),
-                Path(__import__("omi_shapeforge.sim.robot_env", fromlist=["__file__"]).__file__)]}))
+                Path(__import__("omi_hil_rl.sim.insertion.vision_env", fromlist=["__file__"]).__file__),
+                Path(__import__("omi_hil_rl.sim.insertion.robot_env", fromlist=["__file__"]).__file__)]}))
         env = make_sim_environment(config)
         (run_dir / "frames").mkdir(exist_ok=True)
         rows, first_probe, first_cameras = [], None, None

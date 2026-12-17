@@ -93,7 +93,7 @@ class HierarchicalEnv(gym.Env):
         if options.get('initial_pose') is not None:
             if not self.client.metadata.get('reset_capabilities',{}).get('initial_pose'):
                 raise ValueError('worker does not support explicit initial poses')
-            from omi_shapeforge.sim.initial_pose import validate_initial_pose
+            from omi_hil_rl.sim.initial_pose import validate_initial_pose
             options=dict(options,initial_pose=validate_initial_pose(options['initial_pose']))
         if 'socket_pose' not in options and self.target_schedule is not None:
             options=dict(options,socket_pose=self.target_schedule[int(seed)%len(self.target_schedule)])
